@@ -1,3 +1,4 @@
+import { WalkButton } from './WalkButton';
 import { SearchResults } from '../search/SearchResults';
 import { SavedPins } from '../search/SavedPins';
 import type { SearchResult } from '@hk/contracts';
@@ -12,6 +13,7 @@ import type { FacilityCategory } from '@hk/contracts';
 import type { useFacilities } from './facilities';
 
 interface Props {
+  onWalk: () => void;
   facility?: FacilityCategory;
   facilities: ReturnType<typeof useFacilities>;
   onFacility: (value?: FacilityCategory) => void;
@@ -27,6 +29,7 @@ interface Props {
 }
 
 export function ExplorePanel({
+  onWalk,
   facility,
   facilities,
   onFacility,
@@ -51,31 +54,30 @@ export function ExplorePanel({
 
   return (
     <>
-      <div className="panel-heading explore-heading">
-        <h1>Explore Hong Kong</h1>
+      <h1 className="sr-only">Explore Hong Kong</h1>
+      <div className="explore-search">
+        <div className="search-field">
+          <Search size={19} aria-hidden="true" />
+          <label className="sr-only" htmlFor="place-search">
+            Search places in English or Chinese
+          </label>
+          <input
+            id="place-search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search Hong Kong"
+            title="Search places, coordinates or a Google Maps link"
+            autoComplete="off"
+          />
+          {query && (
+            <IconButton label="Clear search" onClick={() => setQuery('')}>
+              <X size={16} />
+            </IconButton>
+          )}
+        </div>
+        <WalkButton onClick={onWalk} />
       </div>
-      <div className="search-field">
-        <Search size={19} aria-hidden="true" />
-        <label className="sr-only" htmlFor="place-search">
-          Search places in English or Chinese
-        </label>
-        <input
-          id="place-search"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Place, coordinates or Google Maps link…"
-          autoComplete="off"
-        />
-        {query && (
-          <IconButton label="Clear search" onClick={() => setQuery('')}>
-            <X size={16} />
-          </IconButton>
-        )}
-        <span className="search-language" aria-hidden="true">
-          中 / EN
-        </span>
-      </div>
-      <FacilityFilters selected={facility} onChange={onFacility} />
+      {!query.trim() && <FacilityFilters selected={facility} onChange={onFacility} />}
       {facility && !query.trim() && (
         <FacilityPanel
           key={facility}
@@ -94,7 +96,7 @@ export function ExplorePanel({
         <>
           <SavedPins onSelect={onSearchSelect} />
           <details className="place-category-options">
-            <summary>Filter selected places</summary>
+            <summary>{category === 'all' ? 'Categories' : categoryLabels[category]}</summary>
             <div className="category-scroll" aria-label="Filter places by category">
               <button
                 className={`filter-chip ${category === 'all' ? 'active' : ''}`}
@@ -118,7 +120,7 @@ export function ExplorePanel({
             </div>
           </details>
           <div className="results-heading">
-            <h2>{savedOnly ? 'Your saved places' : 'Places'}</h2>
+            <h2>{savedOnly ? 'Your saved places' : 'Discover'}</h2>
             <span aria-live="polite">
               {results.length} {results.length === 1 ? 'place' : 'places'}
             </span>
@@ -179,7 +181,6 @@ export function ExplorePanel({
               </div>
             )}
           </div>
-          <p className="catalog-note">Selected places · search for more.</p>
         </>
       )}
     </>

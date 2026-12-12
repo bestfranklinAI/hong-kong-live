@@ -837,7 +837,7 @@ export class SceneController {
     const city = this.city.snapshot();
     const visible = this.cityView && this.mode !== 'weather';
     const message = this.basemapLayers.hasErrors
-      ? 'Some map tiles could not load. Place search is still available.'
+      ? 'Some tiles unavailable · Check map settings'
       : !visible
         ? `${basemapNames[this.basemap]} · 2D map`
         : city.state === 'loading'
@@ -855,6 +855,7 @@ export class SceneController {
                 : `${basemapNames[this.basemap]} · flat basemap · 3D city not connected`;
     this.options.onStatus({
       ready: true,
+      tileError: this.basemapLayers.hasErrors,
       message,
       cityLoading: visible && city.state === 'loading' && city.firstVisibleMs === null,
       cityUnavailable: visible && city.state === 'error',

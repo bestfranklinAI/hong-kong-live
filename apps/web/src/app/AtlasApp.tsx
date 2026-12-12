@@ -12,7 +12,6 @@ import { WalkingGuidance } from '../features/navigation/WalkingGuidance';
 import { StationIndoorDialog } from '../features/navigation/StationIndoorDialog';
 import { useWalkingGuidance } from '../features/navigation/use-walking-guidance';
 import { indoorCategoryLabels, type IndoorMapChoice } from '../features/navigation/indoor-map';
-import { WalkingPlanner } from '../features/navigation/WalkingPlanner';
 import { SelectedSearchPlace } from '../features/search/SelectedSearchPlace';
 import { coordinateResult, withinHongKong, mtrStations, type SearchResult } from '@hk/contracts';
 import { DiscoverySheet } from '../features/mobile/DiscoverySheet';
@@ -22,9 +21,7 @@ import { haptic, type SheetSnap } from '../features/mobile/sheet-motion';
 import { WindyWeather } from '../features/windy/WindyWeather';
 import type { BusSearchArea } from '../features/buses/NearbyStops';
 import { useBuses } from '../features/buses/use-buses';
-import { BusesPanel } from '../features/buses/BusesPanel';
 import { useCameras } from '../features/cameras/use-cameras';
-import { CamerasPanel } from '../features/cameras/CamerasPanel';
 import { useRainfall } from '../features/live/use-rainfall';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
@@ -43,8 +40,6 @@ import type { Category, Place, ViewMode, TrafficCamera, StationSelection } from 
 import { ExplorePanel } from '../features/explore/ExplorePanel';
 import { getPlace, places } from '../features/explore/places';
 import { PlaceDetail } from '../features/explore/PlaceDetail';
-import { WeatherPanel } from '../features/live/WeatherPanel';
-import { TransportPanel } from '../features/live/TransportPanel';
 import { useLineArrivals } from '../features/live/queries';
 import type { SceneCommand, SceneStatus } from '../scene/types';
 import { HongKongMark, IconButton } from '../shared/ui';
@@ -56,9 +51,26 @@ import { useFacilities } from '../features/explore/facilities';
 
 const NO_PLACES: Place[] = [];
 const NO_INDOOR_VENUES: IndoorVenue[] = [];
+const WalkingPlanner = lazy(() =>
+  import('../features/navigation/WalkingPlanner').then((module) => ({
+    default: module.WalkingPlanner,
+  })),
+);
+const BusesPanel = lazy(() =>
+  import('../features/buses/BusesPanel').then((module) => ({ default: module.BusesPanel })),
+);
+const CamerasPanel = lazy(() =>
+  import('../features/cameras/CamerasPanel').then((module) => ({ default: module.CamerasPanel })),
+);
+const TransportPanel = lazy(() =>
+  import('../features/live/TransportPanel').then((module) => ({ default: module.TransportPanel })),
+);
+const WeatherPanel = lazy(() =>
+  import('../features/live/WeatherPanel').then((module) => ({ default: module.WeatherPanel })),
+);
 const MapScene = lazy(() => import('../scene/MapScene'));
 const modes = [
-  { id: 'explore', label: 'Navigate', icon: Navigation },
+  { id: 'explore', label: 'Explore', icon: Navigation },
   { id: 'weather', label: 'Weather', icon: CloudSun },
   { id: 'transport', label: 'Transport', icon: TrainFront },
 ] as const;
@@ -75,7 +87,7 @@ export function AtlasApp() {
     retry: 1,
   });
   const [buildingPreview, setBuildingPreview] = useState<IndoorVenue | null>(null);
-  const facilities = useFacilities(search.mode === 'explore');
+  const facilities = useFacilities(search.mode === 'explore' && !!search.facility);
   const visibleFacilities = useMemo(
     () =>
       search.mode === 'explore' && search.facility
@@ -145,9 +157,14 @@ export function AtlasApp() {
         : undefined,
   );
   const [destinationResult, setDestinationResult] = useState<SearchResult | undefined>();
-  const [plannerOpen, setPlannerOpen] = useState(
-    search.mode === 'explore' && !selectedPlace && !searchPin,
-  );
+  const [plannerOpen, setPlannerOpen] = useState(false);
+  function openPlanner() {
+    setStationRouteSeed(null);
+    setWalkingRoute(null);
+    setPlannerOpen(true);
+    setSheetSnap('full');
+    document.querySelector('.panel-scroll')?.scrollTo({ top: 0 });
+  }
   const [routeShowHidden, setRouteShowHidden] = useState(true);
   const [routeContext, setRouteContext] = useState(() => usePreferences.getState().cityView);
   const [walkingRoute, setWalkingRoute] = useState<import('@hk/contracts').WalkingRoute | null>(
@@ -250,7 +267,7 @@ export function AtlasApp() {
   );
   const [trainAnimation, setTrainAnimation] = useState(true);
   const [pickedTrain, setPickedTrain] = useState<import('@hk/contracts').Arrival | null>(null);
-  const [weatherView, setWeatherView] = useState<'windy' | 'hko'>('windy');
+  const [weatherView, setWeatherView] = useState<'windy' | 'hko'>('hko');
   const windyActive = search.mode === 'weather' && weatherView === 'windy';
   const [transportLayer, setTransportLayer] = useState<'mtr' | 'cameras' | 'buses'>('mtr');
   const [selectedCamera, setSelectedCamera] = useState<TrafficCamera | null>(null);
@@ -266,6 +283,49 @@ export function AtlasApp() {
   }, []);
   const [command, setCommand] = useState<SceneCommand>();
   const [savedOnly, setSavedOnly] = useState(false);
+  function locate() {
+    haptic();
+    if (!navigator.geolocation) {
+      setLocationMessage('Location is not available in this browser.');
+      return;
+    }
+    // iOS requires this request directly inside the user's tap gesture.
+    const orientation = window.DeviceOrientationEvent as typeof DeviceOrientationEvent & {
+      requestPermission?: () => Promise<string>;
+    };
+    if (orientation?.requestPermission) void orientation.requestPermission().catch(() => undefined);
+    setLocationMessage('Finding your location…');
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        setCommand((previous) => ({
+          type: 'locate',
+          sequence: (previous?.sequence ?? 0) + 1,
+          location: {
+            lng: coords.longitude,
+            lat: coords.latitude,
+            accuracy: coords.accuracy,
+          },
+        }));
+        setSheetSnap('peek');
+        setLocationMessage('');
+      },
+      () =>
+        setLocationMessage(
+          'Could not access location. Check location permission and use an HTTPS connection.',
+        ),
+      { timeout: 10000, maximumAge: 0, enableHighAccuracy: true },
+    );
+  }
+  const savedIds = usePreferences((state) => state.savedIds);
+  const mapPlaces = useMemo(() => {
+    if (search.mode !== 'explore' || plannerOpen || search.q || (!savedOnly && !search.category))
+      return places;
+    return places.filter(
+      (place) =>
+        (!savedOnly || savedIds.includes(place.id)) &&
+        (!search.category || place.category === search.category),
+    );
+  }, [search.mode, plannerOpen, search.q, search.category, savedOnly, savedIds]);
   const [sheetSnap, setSheetSnap] = useState<SheetSnap>(
     selectedPlace || searchPin ? 'half' : 'peek',
   );
@@ -284,6 +344,11 @@ export function AtlasApp() {
   const quality = usePreferences((state) => state.quality);
   const rain = useRainfall(search.mode === 'weather' && !windyActive);
   const mobile = useMobileLayout();
+  const [collapsed, setCollapsed] = useState(false);
+  const docked = !mobile && !windyActive && !guiding;
+  const togglePanel =
+    docked && !plannerOpen && !selectedPlace && !searchPin && search.mode === 'explore';
+  const hiddenPanel = togglePanel && collapsed;
   function planFromStation(point: import('@hk/contracts').RouteEndpoint, role: 'start' | 'end') {
     setStationRouteSeed({ point, role });
     setDestinationPreview(role === 'end' ? point : undefined);
@@ -295,8 +360,8 @@ export function AtlasApp() {
   const showPlaceDetail = Boolean(selectedPlace && search.mode === 'explore' && !plannerOpen);
   const selectedDetailId = !plannerOpen ? (selectedPlace?.id ?? searchPin?.id) : undefined;
   useEffect(() => {
-    if (mobile && selectedDetailId) document.querySelector('.panel-scroll')?.scrollTo({ top: 0 });
-  }, [mobile, selectedDetailId]);
+    if (selectedDetailId) document.querySelector('.panel-scroll')?.scrollTo({ top: 0 });
+  }, [selectedDetailId]);
 
   const selectPlace = useCallback(
     (place: Place) => {
@@ -336,14 +401,15 @@ export function AtlasApp() {
     const place = places.find((place) => place.station?.code === selection.station);
     void navigate({ search: (previous) => ({ ...previous, ...selection, place: place?.id }) });
   }
-  function setMode(mode: ViewMode, browse = false) {
+  function setMode(mode: ViewMode) {
+    setCollapsed(false);
     setGuiding(false);
     setRoutePicker(null);
-    setPlannerOpen(mode === 'explore' && !browse);
+    setPlannerOpen(false);
     setStationRouteSeed(null);
     setDestinationPreview(undefined);
     setRouteContext(cityView);
-    if (mode === 'explore' && browse) setWalkingRoute(null);
+    setWalkingRoute(null);
     haptic();
     void navigate({ search: (previous) => ({ ...previous, mode }) });
   }
@@ -437,6 +503,7 @@ export function AtlasApp() {
               className={search.mode === id ? 'active' : ''}
               aria-current={search.mode === id ? 'page' : undefined}
               onClick={() => {
+                setCollapsed(false);
                 if (search.mode !== id) {
                   setMode(id);
                   setSheetSnap('half');
@@ -560,7 +627,18 @@ export function AtlasApp() {
           }}
         />
       )}
-      <main className="atlas-workspace">
+      <main className={`atlas-workspace ${docked && !hiddenPanel ? 'docked' : ''}`}>
+        {togglePanel && (
+          <button
+            className="panel-toggle"
+            aria-label={hiddenPanel ? 'Show places' : 'Hide places'}
+            aria-controls="discovery"
+            aria-expanded={!hiddenPanel}
+            onClick={() => setCollapsed((value) => !value)}
+          >
+            <ArrowLeft size={18} />
+          </button>
+        )}
         {windyActive ? (
           <WindyWeather
             onObservations={() => setWeatherView('hko')}
@@ -578,7 +656,7 @@ export function AtlasApp() {
                 }
               >
                 <MapScene
-                  contextPlaces={places}
+                  contextPlaces={mapPlaces}
                   navigation={navigationState}
                   onFollowChange={setFollowing}
                   facilities={guiding ? undefined : visibleFacilities}
@@ -605,7 +683,13 @@ export function AtlasApp() {
                     setPanelExpanded(true);
                   }}
                   onRotationChange={setRotated}
-                  overlayState={mobile ? `${sheetSnap}:${plannerOpen}:${guiding}` : 'desktop'}
+                  overlayState={
+                    mobile
+                      ? `${sheetSnap}:${plannerOpen}:${guiding}`
+                      : hiddenPanel
+                        ? 'wide'
+                        : 'desktop'
+                  }
                   frameAbove={
                     mobile
                       ? indoorMap
@@ -643,7 +727,7 @@ export function AtlasApp() {
                   places={
                     guiding || plannerOpen || (search.mode === 'explore' && search.facility)
                       ? NO_PLACES
-                      : places
+                      : mapPlaces
                   }
                   selectedPlace={plannerOpen ? null : selectedPlace}
                   mode={search.mode}
@@ -728,6 +812,7 @@ export function AtlasApp() {
               />
             ) : (
               <DiscoverySheet
+                hidden={hiddenPanel}
                 mobile={mobile}
                 snap={sheetSnap}
                 onSnap={setSheetSnap}
@@ -781,16 +866,18 @@ export function AtlasApp() {
                     </button>
                   ) : (
                     <MobileSearch
+                      onWalk={openPlanner}
                       query={search.q ?? ''}
                       category={search.category ?? 'all'}
                       onFocus={() => setSheetSnap('full')}
                       onQuery={(q) => {
-                        setMode('explore', true);
+                        setSavedOnly(false);
                         void navigate({
                           replace: true,
                           search: (previous) => ({
                             ...previous,
                             mode: 'explore',
+                            facility: undefined,
                             q: q || undefined,
                             place: undefined,
                           }),
@@ -799,12 +886,14 @@ export function AtlasApp() {
                       facility={search.facility}
                       onFacility={selectFacilityCategory}
                       onCategory={(category: Category | 'all') => {
+                        setSavedOnly(false);
                         setSheetSnap('half');
                         void navigate({
                           search: (previous) => ({
                             ...previous,
                             mode: 'explore',
                             place: undefined,
+                            q: undefined,
                             category: category === 'all' ? undefined : category,
                             facility: undefined,
                           }),
@@ -826,208 +915,199 @@ export function AtlasApp() {
                       setSheetSnap('full');
                   }}
                 >
-                  {search.mode === 'explore' && (
-                    <>
-                      {!plannerOpen && !showPlaceDetail && !searchPin ? (
-                        <button
-                          className="walking-submit"
-                          onClick={() => {
-                            setStationRouteSeed(null);
-                            setPlannerOpen(true);
-                            setSheetSnap('full');
-                            document.querySelector('.panel-scroll')?.scrollTo({ top: 0 });
-                          }}
-                        >
-                          Plan a walk
-                        </button>
-                      ) : plannerOpen ? (
-                        <WalkingPlanner
-                          network={routeNetwork}
-                          onExpandComparison={() => {
-                            if (mobile) setSheetSnap('full');
-                          }}
-                          key={
-                            stationRouteSeed
-                              ? `${stationRouteSeed.role}:${stationRouteSeed.point.name}:${stationRouteSeed.point.lat}:${stationRouteSeed.point.lng}`
-                              : 'walking'
-                          }
-                          onEndpointPreview={(point, result) => {
-                            setDestinationPreview(point);
-                            setDestinationResult(result);
-                          }}
-                          stationContexts={routeStations.contexts}
-                          onInspectStation={setRouteStationId}
-                          stationLoading={routeStations.loading}
-                          stationUnavailable={routeStations.unavailable}
-                          initialRoute={walkingRoute}
-                          origin={
-                            walkingRoute?.request.start ??
-                            (stationRouteSeed?.role === 'start'
+                  <Suspense fallback={<p role="status">Loading…</p>}>
+                    {search.mode === 'explore' && plannerOpen && (
+                      <WalkingPlanner
+                        network={routeNetwork}
+                        onExpandComparison={() => {
+                          if (mobile) setSheetSnap('full');
+                        }}
+                        key={
+                          stationRouteSeed
+                            ? `${stationRouteSeed.role}:${stationRouteSeed.point.name}:${stationRouteSeed.point.lat}:${stationRouteSeed.point.lng}`
+                            : 'walking'
+                        }
+                        onEndpointPreview={(point, result) => {
+                          setDestinationPreview(point);
+                          setDestinationResult(result);
+                        }}
+                        stationContexts={routeStations.contexts}
+                        onInspectStation={setRouteStationId}
+                        stationLoading={routeStations.loading}
+                        stationUnavailable={routeStations.unavailable}
+                        initialRoute={walkingRoute}
+                        origin={
+                          walkingRoute?.request.start ??
+                          (stationRouteSeed?.role === 'start' ? stationRouteSeed.point : undefined)
+                        }
+                        showHidden={routeShowHidden}
+                        onShowHidden={setRouteShowHidden}
+                        onPickMap={(select) => {
+                          setRoutePicker({ select });
+                          setRoutePickError('');
+                          setSheetSnap('peek');
+                        }}
+                        onIndoorMap={showIndoorMap}
+                        destination={
+                          walkingRoute?.request.end ??
+                          (stationRouteSeed
+                            ? stationRouteSeed.role === 'end'
                               ? stationRouteSeed.point
-                              : undefined)
-                          }
-                          showHidden={routeShowHidden}
-                          onShowHidden={setRouteShowHidden}
-                          onPickMap={(select) => {
-                            setRoutePicker({ select });
-                            setRoutePickError('');
-                            setSheetSnap('peek');
-                          }}
-                          onIndoorMap={showIndoorMap}
-                          destination={
-                            walkingRoute?.request.end ??
-                            (stationRouteSeed
-                              ? stationRouteSeed.role === 'end'
-                                ? stationRouteSeed.point
-                                : undefined
-                              : searchPin?.location
-                                ? { ...searchPin.location, name: searchPin.name }
-                                : selectedPlace
-                                  ? {
-                                      lat: selectedPlace.lat,
-                                      lng: selectedPlace.lng,
-                                      name: selectedPlace.name,
-                                    }
-                                  : undefined)
-                          }
-                          onStart={() => {
-                            const orientation =
-                              window.DeviceOrientationEvent as typeof DeviceOrientationEvent & {
-                                requestPermission?: () => Promise<string>;
-                              };
-                            if (orientation?.requestPermission)
-                              void orientation.requestPermission().catch(() => undefined);
-                            setGuiding(true);
-                            setFollowing(true);
-                            setSheetSnap('half');
-                          }}
-                          onRoute={(route) => {
-                            setWalkingRoute(route);
-                            if (route && mobile) setSheetSnap('half');
-                          }}
-                          onClose={() => {
-                            setRoutePicker(null);
-                            setPlannerOpen(false);
-                            setWalkingRoute(null);
-                          }}
-                        />
-                      ) : null}
-                    </>
-                  )}
-                  {mobile && windyActive && <div ref={setWindyControls} />}
-                  {mobile && showPlaceDetail && selectedPlace && (
-                    <PlaceDetail
-                      key={selectedPlace.id}
-                      place={selectedPlace}
-                      onClose={clearSelection}
-                      onRoutePoint={planFromStation}
-                      onTransit={() => setMode('transport')}
-                    />
-                  )}
-                  {searchPin && search.mode === 'explore' && !plannerOpen && (
-                    <SelectedSearchPlace
-                      key={searchPin.id}
-                      result={searchPin}
-                      onClose={closeSearchPin}
-                      onDirections={() =>
-                        planFromStation({ ...searchPin.location!, name: searchPin.name }, 'end')
-                      }
-                      onNearby={() => {
-                        void navigate({
-                          search: (previous) => ({
-                            ...previous,
-                            q: `nearby: ${searchPin.location!.lat}, ${searchPin.location!.lng}`,
-                            pinLat: undefined,
-                            pinLng: undefined,
-                            place: undefined,
-                          }),
-                        });
-                        setSheetSnap('full');
-                      }}
-                    />
-                  )}
-                  {search.mode === 'transport' && (
-                    <div className="transport-tabs" role="group" aria-label="Transport layer">
-                      <button
-                        aria-pressed={transportLayer === 'mtr'}
-                        onClick={() => setTransportLayer('mtr')}
-                      >
-                        MTR trains
-                      </button>
-                      <button
-                        aria-pressed={transportLayer === 'buses'}
-                        onClick={() => setTransportLayer('buses')}
-                      >
-                        Buses
-                      </button>
-                      <button
-                        aria-pressed={transportLayer === 'cameras'}
-                        onClick={() => setTransportLayer('cameras')}
-                      >
-                        Traffic cameras
-                      </button>
-                    </div>
-                  )}
-                  {windyActive ||
-                  (search.mode === 'explore' &&
-                    (plannerOpen ||
-                      (mobile && (showPlaceDetail || searchPin)))) ? null : search.mode ===
-                    'explore' ? (
-                    <ExplorePanel
-                      facility={search.facility}
-                      facilities={facilities}
-                      onFacility={selectFacilityCategory}
-                      onSearchSelect={selectSearchResult}
-                      selectedId={search.place}
-                      onSelect={selectPlace}
-                      savedOnly={savedOnly}
-                      onToggleSavedOnly={() => setSavedOnly((previous) => !previous)}
-                      query={search.q ?? ''}
-                      category={search.category ?? 'all'}
-                      onQuery={(q) => {
-                        void navigate({
-                          replace: true,
-                          search: (previous) => ({ ...previous, q: q || undefined }),
-                        });
-                      }}
-                      onCategory={(category) => {
-                        void navigate({
-                          search: (previous) => ({
-                            ...previous,
-                            category: category === 'all' ? undefined : category,
-                            facility: undefined,
-                          }),
-                        });
-                      }}
-                    />
-                  ) : search.mode === 'weather' ? (
-                    <>
-                      <button className="windy-hko" onClick={() => setWeatherView('windy')}>
-                        Windy forecast map <ArrowUpRight size={16} />
-                      </button>
-                      <WeatherPanel rain={rain} />
-                    </>
-                  ) : transportLayer === 'buses' ? (
-                    <BusesPanel
-                      bus={buses}
-                      area={busArea}
-                      onSearchArea={() => issueCommand('search-bus-area')}
-                    />
-                  ) : transportLayer === 'cameras' ? (
-                    <CamerasPanel
-                      query={cameras}
-                      selected={selectedCamera}
-                      onSelect={selectCamera}
-                    />
-                  ) : (
-                    <TransportPanel
-                      selection={transitSelection}
-                      onSelect={selectStation}
-                      animation={trainAnimation}
-                      onAnimation={setTrainAnimation}
-                      pickedTrain={pickedTrain}
-                    />
-                  )}
+                              : undefined
+                            : searchPin?.location
+                              ? { ...searchPin.location, name: searchPin.name }
+                              : selectedPlace
+                                ? {
+                                    lat: selectedPlace.lat,
+                                    lng: selectedPlace.lng,
+                                    name: selectedPlace.name,
+                                  }
+                                : undefined)
+                        }
+                        onStart={() => {
+                          const orientation =
+                            window.DeviceOrientationEvent as typeof DeviceOrientationEvent & {
+                              requestPermission?: () => Promise<string>;
+                            };
+                          if (orientation?.requestPermission)
+                            void orientation.requestPermission().catch(() => undefined);
+                          setGuiding(true);
+                          setFollowing(true);
+                          setSheetSnap('half');
+                        }}
+                        onRoute={(route) => {
+                          setWalkingRoute(route);
+                          if (route && mobile) setSheetSnap('half');
+                        }}
+                        onClose={() => {
+                          setRoutePicker(null);
+                          setPlannerOpen(false);
+                          setWalkingRoute(null);
+                        }}
+                      />
+                    )}
+                    {mobile && windyActive && <div ref={setWindyControls} />}
+                    {showPlaceDetail && selectedPlace && (
+                      <PlaceDetail
+                        key={selectedPlace.id}
+                        place={selectedPlace}
+                        onClose={clearSelection}
+                        onRoutePoint={planFromStation}
+                        onTransit={() => setMode('transport')}
+                      />
+                    )}
+                    {searchPin && search.mode === 'explore' && !plannerOpen && (
+                      <SelectedSearchPlace
+                        key={searchPin.id}
+                        result={searchPin}
+                        onClose={closeSearchPin}
+                        onDirections={() =>
+                          planFromStation({ ...searchPin.location!, name: searchPin.name }, 'end')
+                        }
+                        onNearby={() => {
+                          setSavedOnly(false);
+                          void navigate({
+                            search: (previous) => ({
+                              ...previous,
+                              q: `nearby: ${searchPin.location!.lat}, ${searchPin.location!.lng}`,
+                              pinLat: undefined,
+                              pinLng: undefined,
+                              place: undefined,
+                            }),
+                          });
+                          setSheetSnap('full');
+                        }}
+                      />
+                    )}
+                    {search.mode === 'transport' && (
+                      <div className="transport-tabs" role="group" aria-label="Transport layer">
+                        <button
+                          aria-pressed={transportLayer === 'mtr'}
+                          onClick={() => setTransportLayer('mtr')}
+                        >
+                          MTR trains
+                        </button>
+                        <button
+                          aria-pressed={transportLayer === 'buses'}
+                          onClick={() => setTransportLayer('buses')}
+                        >
+                          Buses
+                        </button>
+                        <button
+                          aria-pressed={transportLayer === 'cameras'}
+                          onClick={() => setTransportLayer('cameras')}
+                        >
+                          Traffic cameras
+                        </button>
+                      </div>
+                    )}
+                    {windyActive ||
+                    (search.mode === 'explore' &&
+                      (plannerOpen || showPlaceDetail || searchPin)) ? null : search.mode ===
+                      'explore' ? (
+                      <ExplorePanel
+                        onWalk={openPlanner}
+                        facility={search.facility}
+                        facilities={facilities}
+                        onFacility={selectFacilityCategory}
+                        onSearchSelect={selectSearchResult}
+                        selectedId={search.place}
+                        onSelect={selectPlace}
+                        savedOnly={savedOnly}
+                        onToggleSavedOnly={() => setSavedOnly((previous) => !previous)}
+                        query={search.q ?? ''}
+                        category={search.category ?? 'all'}
+                        onQuery={(q) => {
+                          setSavedOnly(false);
+                          void navigate({
+                            replace: true,
+                            search: (previous) => ({
+                              ...previous,
+                              facility: undefined,
+                              q: q || undefined,
+                            }),
+                          });
+                        }}
+                        onCategory={(category) => {
+                          void navigate({
+                            search: (previous) => ({
+                              ...previous,
+                              q: undefined,
+                              category: category === 'all' ? undefined : category,
+                              facility: undefined,
+                            }),
+                          });
+                        }}
+                      />
+                    ) : search.mode === 'weather' ? (
+                      <>
+                        <button className="windy-hko" onClick={() => setWeatherView('windy')}>
+                          Windy forecast map <ArrowUpRight size={16} />
+                        </button>
+                        <WeatherPanel rain={rain} />
+                      </>
+                    ) : transportLayer === 'buses' ? (
+                      <BusesPanel
+                        bus={buses}
+                        area={busArea}
+                        onSearchArea={() => issueCommand('search-bus-area')}
+                      />
+                    ) : transportLayer === 'cameras' ? (
+                      <CamerasPanel
+                        query={cameras}
+                        selected={selectedCamera}
+                        onSelect={selectCamera}
+                      />
+                    ) : (
+                      <TransportPanel
+                        selection={transitSelection}
+                        onSelect={selectStation}
+                        animation={trainAnimation}
+                        onAnimation={setTrainAnimation}
+                        pickedTrain={pickedTrain}
+                      />
+                    )}
+                  </Suspense>
                 </div>
               </DiscoverySheet>
             )}
@@ -1141,54 +1221,10 @@ export function AtlasApp() {
                 {searchPin.name} · Details ↑
               </button>
             )}
-            {!plannerOpen && (
-              <div className="map-location">
-                <span className="location-dot" />
-                <span>HONG KONG SAR</span>
-                <span className="coordinate-label">22.28° N · 114.16° E</span>
-              </div>
-            )}
-            {!mobile && !windyActive && <MapControls command={issueCommand} />}
+            {!mobile && !windyActive && <MapControls locate={locate} command={issueCommand} />}
             {mobile && !windyActive && !guiding && (
               <div className="mobile-map-actions" aria-label="Map actions">
-                <IconButton
-                  label="Locate me"
-                  onClick={() => {
-                    haptic();
-                    if (!navigator.geolocation) {
-                      setLocationMessage('Location is not available in this browser.');
-                      return;
-                    }
-                    // iOS requires this request directly inside the user's tap gesture.
-                    const orientation =
-                      window.DeviceOrientationEvent as typeof DeviceOrientationEvent & {
-                        requestPermission?: () => Promise<string>;
-                      };
-                    if (orientation?.requestPermission)
-                      void orientation.requestPermission().catch(() => undefined);
-                    setLocationMessage('Finding your location…');
-                    navigator.geolocation.getCurrentPosition(
-                      ({ coords }) => {
-                        setCommand((previous) => ({
-                          type: 'locate',
-                          sequence: (previous?.sequence ?? 0) + 1,
-                          location: {
-                            lng: coords.longitude,
-                            lat: coords.latitude,
-                            accuracy: coords.accuracy,
-                          },
-                        }));
-                        setSheetSnap('peek');
-                        setLocationMessage('');
-                      },
-                      () =>
-                        setLocationMessage(
-                          'Could not access location. Check location permission and use an HTTPS connection.',
-                        ),
-                      { timeout: 10000, maximumAge: 0, enableHighAccuracy: true },
-                    );
-                  }}
-                >
+                <IconButton label="Locate me" onClick={locate}>
                   <LocateFixed size={21} />
                 </IconButton>
                 {rotated && (
@@ -1204,7 +1240,7 @@ export function AtlasApp() {
                 )}
               </div>
             )}
-            {mobile && locationMessage && (
+            {locationMessage && (
               <button
                 className="mobile-map-message"
                 role="status"
@@ -1216,18 +1252,12 @@ export function AtlasApp() {
             {mobile && motionEnabled && trainAnimation && (
               <span className="mobile-estimate-label">Train positions estimated</span>
             )}
-            {!mobile && selectedPlace && showPlaceDetail && (
-              <PlaceDetail
-                key={selectedPlace.id}
-                place={selectedPlace}
-                onClose={clearSelection}
-                onRoutePoint={planFromStation}
-                onTransit={() => setMode('transport')}
-              />
-            )}
-            <div className={`scene-status ${sceneStatus.ready ? 'ready' : ''}`} role="status">
+            <div
+              className={`scene-status ${!windyActive && sceneStatus.tileError ? 'tile-error' : ''} ${sceneStatus.ready ? 'ready' : ''}`}
+              role="status"
+            >
               <span />
-              {motionEnabled && trainAnimation ? 'Estimated train positions · ' : ''}
+              {!mobile && motionEnabled && trainAnimation ? 'Estimated train positions · ' : ''}
               {sceneStatus.message}
             </div>
           </>

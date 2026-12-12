@@ -29,3 +29,11 @@ it('has stable ordering and a bounded label count for dense neighbourhoods', () 
   expect(layoutLabels(boxes, bounds, 2)).toEqual(layoutLabels([...boxes].reverse(), bounds, 2));
   expect(layoutLabels(boxes, bounds, 2)).toHaveLength(2);
 });
+it('avoids desktop controls without wasting the area below them', () => {
+  const result = layoutLabels(
+    [box('controls', 310, 170), box('below', 310, 520)],
+    { ...bounds, top: 0, bottom: 0, desktopControls: true },
+    10,
+  );
+  expect(result.map((row) => row.id)).toEqual(['below']);
+});

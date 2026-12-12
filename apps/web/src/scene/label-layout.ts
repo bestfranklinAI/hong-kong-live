@@ -10,7 +10,7 @@ export interface LabelBox {
 /** Greedy screen-space layout: important nearby labels win, with room between touch targets. */
 export function layoutLabels(
   candidates: LabelBox[],
-  bounds: { width: number; height: number; top: number; bottom: number },
+  bounds: { width: number; height: number; top: number; bottom: number; desktopControls?: boolean },
   limit: number,
   groupLimits: Record<string, number> = {},
 ): LabelBox[] {
@@ -29,6 +29,8 @@ export function layoutLabels(
     const left = box.x - box.width / 2,
       right = box.x + box.width / 2;
     if (
+      // Leave the zoom and orientation stack tappable even on narrow tablet maps.
+      (bounds.desktopControls && right > bounds.width - 76 && box.y - box.height < 380) ||
       left < 12 ||
       right > bounds.width - 12 ||
       box.y - box.height < bounds.top + 12 ||

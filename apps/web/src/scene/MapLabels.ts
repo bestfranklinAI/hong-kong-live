@@ -47,6 +47,7 @@ const icons: Record<string, string> = {
 export class MapLabels {
   private root = document.createElement('div');
   private entries: Entry[] = [];
+  private byId = new Map<string, Entry>();
   private visible: Array<{ entry: Entry; box: LabelBox }> = [];
   private places: Place[] = [];
   private indoorVenues: IndoorVenue[] = [];
@@ -227,6 +228,7 @@ export class MapLabels {
         target: true,
       });
     this.root.replaceChildren();
+    this.byId.clear();
     this.entries = rows.map((row) => {
       const element = row.minimal
         ? document.createElement('span')
@@ -257,10 +259,12 @@ export class MapLabels {
       const width = Math.min(
         216,
         (row.minimal ? 12 : 60) +
-          [...displayName].reduce((sum, char) => sum + (char.charCodeAt(0) > 255 ? 14 : 7), 0),
+          [...displayName].reduce((sum, char) => sum + (char.charCodeAt(0) > 255 ? 15 : 8), 0),
       );
       element.style.width = `${width}px`;
-      return { row, element, width, position: Cartesian3.fromDegrees(row.lng, row.lat, 8) };
+      const entry = { row, element, width, position: Cartesian3.fromDegrees(row.lng, row.lat, 8) };
+      this.byId.set(row.id, entry);
+      return entry;
     });
     this.visible = [];
     this.lastLayout = -Infinity;
@@ -280,7 +284,7 @@ export class MapLabels {
     const bounds = { width: canvas.clientWidth, height: canvas.clientHeight, ...this.insets() };
     if (now - this.lastLayout > 180) {
       this.lastLayout = now;
-      this.entries.forEach((entry) => {
+      this.visible.forEach(({ entry }) => {
         entry.element.hidden = true;
       });
       const boxes: LabelBox[] = [];
@@ -315,7 +319,7 @@ export class MapLabels {
         }
       const chosen = layoutLabels(
         boxes,
-        bounds,
+        { ...bounds, desktopControls: bounds.top === 0 && bounds.bottom === 0 },
         this.compact ? 7 : canvas.clientWidth < 700 ? 12 : 20,
         {
           indoor: canvas.clientWidth < 700 ? 3 : 5,
@@ -324,8 +328,7 @@ export class MapLabels {
           building: canvas.clientWidth < 700 ? 3 : 5,
         },
       );
-      const byId = new Map(this.entries.map((entry) => [entry.row.id, entry]));
-      this.visible = chosen.map((box) => ({ box, entry: byId.get(box.id)! }));
+      this.visible = chosen.map((box) => ({ box, entry: this.byId.get(box.id)! }));
     }
     for (const item of this.visible) {
       const screen = SceneTransforms.worldToWindowCoordinates(scene, item.entry.position);
@@ -360,6 +363,7 @@ export class MapLabels {
     this.removeMove();
     this.root.remove();
     this.entries = [];
+    this.byId.clear();
     this.visible = [];
   }
 }

@@ -209,9 +209,13 @@ export default function MapScene(props: MapSceneProps) {
   useEffect(() => {
     const canvasHost = host.current;
     const obstruction = props.frameAbove ? document.querySelector(props.frameAbove) : null;
-    if (!canvasHost || !obstruction) {
-      controller.current?.setViewportInsets({ top: 0, bottom: 0 });
-      return;
+    if (!canvasHost) return;
+    if (!obstruction) {
+      const resize = () => controller.current?.setViewportInsets({ top: 0, bottom: 0 });
+      const observer = new ResizeObserver(resize);
+      observer.observe(canvasHost);
+      resize();
+      return () => observer.disconnect();
     }
 
     let frame = 0;

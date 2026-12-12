@@ -88,7 +88,7 @@ export function StationFloorPlan({
         endpointRoles: [],
       } as StationRouteContext,
     };
-  }, [providedStationRoute, routeForVenue, floors.data, station, venue, kind]);
+  }, [providedStationRoute, routeForVenue, floors.data, station, kind]);
   const points = useQuery({
     queryKey: ['indoor-points', venue, kind],
     queryFn: async ({ signal }) =>

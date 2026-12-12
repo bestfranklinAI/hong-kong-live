@@ -1,3 +1,4 @@
+import { Trees, Landmark, Dumbbell, BookOpen, Droplet } from 'lucide-react';
 import { useState } from 'react';
 import {
   facilityLabels,
@@ -5,6 +6,14 @@ import {
   type FacilitiesResponse,
   type SearchResult,
 } from '@hk/contracts';
+
+const shortcuts = [
+  ['park', Trees, 'Parks'],
+  ['culture', Landmark, 'Museums'],
+  ['sports', Dumbbell, 'Sports'],
+  ['library', BookOpen, 'Libraries'],
+  ['refill', Droplet, 'Refill'],
+] as const;
 
 export function FacilityFilters({
   selected,
@@ -15,14 +24,16 @@ export function FacilityFilters({
 }) {
   return (
     <div className="category-scroll facility-filters" aria-label="Public facility layers">
-      {(['park', 'culture', 'sports', 'library', 'refill'] as const).map((category) => (
+      {shortcuts.map(([category, Icon, label]) => (
         <button
           key={category}
+          aria-label={facilityLabels[category]}
           className={`filter-chip ${selected === category ? 'active' : ''}`}
           aria-pressed={selected === category}
           onClick={() => onChange(selected === category ? undefined : category)}
         >
-          {facilityLabels[category]}
+          <Icon size={20} aria-hidden="true" />
+          {label}
         </button>
       ))}
     </div>
