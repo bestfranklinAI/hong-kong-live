@@ -281,6 +281,13 @@ export class MapLabels {
     if (!this.enabled) return;
     const { scene, canvas, camera } = this.widget;
     const now = performance.now();
+    // A shallow perspective can project far-away neighbourhoods into the
+    // same few pixels as local stations. Cull before assigning label priority.
+    const limitSquared = Math.max(1200, 4 * camera.positionCartographic.height) ** 2;
+    const nearby = (entry: Entry) =>
+      entry.row.target ||
+      !camera.positionWC ||
+      Cartesian3.distanceSquared(camera.positionWC, entry.position) <= limitSquared;
     const bounds = { width: canvas.clientWidth, height: canvas.clientHeight, ...this.insets() };
     if (now - this.lastLayout > 180) {
       this.lastLayout = now;
@@ -290,6 +297,7 @@ export class MapLabels {
       const boxes: LabelBox[] = [];
       if (camera.positionCartographic.height < 24000)
         for (const entry of this.entries) {
+          if (!nearby(entry)) continue;
           if (this.compact && !entry.row.minimal && !entry.row.routeStation) continue;
           if (entry.row.indoor && camera.positionCartographic.height > 6500) continue;
           if (entry.row.category === 'building' && camera.positionCartographic.height > 5000)
@@ -333,7 +341,10 @@ export class MapLabels {
     for (const item of this.visible) {
       const screen = SceneTransforms.worldToWindowCoordinates(scene, item.entry.position);
       const shown =
-        screen && screen.y > bounds.top + 56 && screen.y < bounds.height - bounds.bottom;
+        screen &&
+        nearby(item.entry) &&
+        screen.y > bounds.top + 56 &&
+        screen.y < bounds.height - bounds.bottom;
       item.entry.element.hidden = !shown;
       if (!screen || !shown) continue;
       item.box.x = screen.x;

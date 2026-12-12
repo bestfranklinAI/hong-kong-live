@@ -208,6 +208,26 @@ export class SceneController {
       () => this.viewportInsets,
       () => this.cityView,
     );
+    // Follow mode can move the camera after Cesium's input collision pass.
+    // Apply the same clearance before projecting labels or rendering the mesh.
+    this.cleanups.push(
+      this.widget.scene.preRender.addEventListener(() => {
+        if (!this.cityView || this.mode === 'weather') return;
+        const { camera, scene } = this.widget;
+        const position = camera.positionCartographic;
+        const surface = this.city.surfaceHeight(position);
+        const minimum = surface + scene.screenSpaceCameraController.minimumZoomDistance;
+        if (surface > 0 && position.height < minimum - 0.01) {
+          camera.setView({
+            destination: Cartesian3.fromRadians(position.longitude, position.latitude, minimum),
+            orientation: {
+              direction: Cartesian3.clone(camera.directionWC),
+              up: Cartesian3.clone(camera.upWC),
+            },
+          });
+        }
+      }),
+    );
     this.trafficCameras = new TrafficCameras(this.widget);
     this.mtr = new MtrStations(this.widget);
     this.trainMotion = new TrainMotion(this.widget);
@@ -242,6 +262,8 @@ export class SceneController {
     scene.globe.depthTestAgainstTerrain = false;
     scene.fog.enabled = false;
     scene.screenSpaceCameraController.minimumZoomDistance = 180;
+    scene.screenSpaceCameraController.enableCollisionDetection = true;
+    scene.screenSpaceCameraController.maximumTiltAngle = CesiumMath.toRadians(50);
     scene.screenSpaceCameraController.maximumZoomDistance = 120_000;
     this.widget.canvas.setAttribute(
       'aria-label',
@@ -641,7 +663,9 @@ export class SceneController {
           Math.max(
             0,
             Math.min(
-              camera.positionCartographic.height - 180,
+              camera.positionCartographic.height -
+                this.city.surfaceHeight(camera.positionCartographic) -
+                scene.screenSpaceCameraController.minimumZoomDistance,
               camera.positionCartographic.height * 0.35,
             ),
           ),

@@ -5,6 +5,7 @@ import {
   CustomShader,
   LightingModel,
   CustomShaderTranslucencyMode,
+  type Cartographic,
   type Cesium3DTile,
   type CesiumWidget,
 } from 'cesium';
@@ -82,6 +83,30 @@ class CityLayer {
     private quality: CityQuality,
     private changed: () => void,
   ) {}
+  // CPU mesh picking is expensive. Reuse a local sample for small camera
+  // movements, but discard it as the visible tile set changes.
+  private sample?: { lng: number; lat: number; height: number; loaded: number; unloaded: number };
+  surfaceHeight(point: Cartographic) {
+    if (!this.active || !this.tileSet?.show || point.height > 1600) return 0;
+    const last = this.sample;
+    if (
+      last &&
+      last.loaded === this.state.loaded &&
+      last.unloaded === this.state.unloaded &&
+      Math.hypot(point.latitude - last.lat, point.longitude - last.lng) < 0.000002
+    )
+      return last.height;
+    const height = this.tileSet.getHeight(point, this.widget.scene);
+    if (height === undefined || !Number.isFinite(height)) return 0;
+    this.sample = {
+      lng: point.longitude,
+      lat: point.latitude,
+      height: Math.max(0, height),
+      loaded: this.state.loaded,
+      unloaded: this.state.unloaded,
+    };
+    return this.sample.height;
+  }
   snapshot() {
     return { ...this.state, memoryBytes: this.tileSet?.totalMemoryUsageInBytes ?? 0 };
   }
@@ -140,6 +165,8 @@ class CityLayer {
       if (!['http:', 'https:'].includes(url.protocol))
         throw new Error('Unsupported tileset protocol');
       const tiles = await Cesium3DTileset.fromUrl(url.toString(), {
+        // The globe is an ellipsoid. Hills and roofs exist only in the city mesh.
+        enableCollision: true,
         maximumScreenSpaceError:
           this.presentation === 'photo'
             ? this.quality.screenSpaceError
@@ -286,6 +313,9 @@ export class CityLayers {
   ) {
     this.releases = Object.values(sources).map(limitCityRequests);
     if (!sources[presentation]) this.presentation = sources.photo ? 'photo' : 'buildings';
+  }
+  surfaceHeight(point: Cartographic) {
+    return this.active ? (this.layers.get(this.presentation)?.surfaceHeight(point) ?? 0) : 0;
   }
   get configured() {
     return Boolean(this.sources[this.presentation]);

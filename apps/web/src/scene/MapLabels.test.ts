@@ -1,6 +1,12 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from 'vitest';
-import { Cartesian2, Event as CesiumEvent, SceneTransforms, type CesiumWidget } from 'cesium';
+import {
+  Cartesian3,
+  Cartesian2,
+  Event as CesiumEvent,
+  SceneTransforms,
+  type CesiumWidget,
+} from 'cesium';
 import { MapLabels } from './MapLabels';
 import { coordinateResult } from '@hk/contracts';
 afterEach(() => document.body.replaceChildren());
@@ -105,5 +111,29 @@ it('prioritises a station route-section chip and opens its floor inspector throu
   ).toBe(false);
   expect(labels.pickAt(new Cartesian2(180, 200))).toBe(true);
   expect(open).toHaveBeenCalledWith('kowloon');
+  labels.dispose();
+});
+
+it('keeps distant Chai Wan out of a close Victoria Peak view even if projected on screen', () => {
+  vi.spyOn(SceneTransforms, 'worldToWindowCoordinates').mockReturnValue(new Cartesian2(180, 220));
+  const preRender = new CesiumEvent();
+  const container = document.body.appendChild(document.createElement('div'));
+  const widget = {
+    container,
+    canvas: { clientWidth: 390, clientHeight: 844 },
+    camera: {
+      positionCartographic: { height: 680 },
+      positionWC: Cartesian3.fromDegrees(114.1498, 22.271, 680),
+      moveEnd: new CesiumEvent(),
+    },
+    scene: { preRender, requestRender: vi.fn() },
+  } as unknown as CesiumWidget;
+  const labels = new MapLabels(widget, vi.fn(), vi.fn(), () => ({ top: 80, bottom: 140 }));
+  preRender.raiseEvent();
+  expect(container.querySelector('button:not([hidden])')?.textContent).not.toBe('Chai Wan');
+  expect(
+    [...container.querySelectorAll('button')].find((button) => button.textContent === 'Chai Wan')
+      ?.hidden,
+  ).toBe(true);
   labels.dispose();
 });
