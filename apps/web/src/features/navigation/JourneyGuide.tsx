@@ -28,6 +28,14 @@ export function JourneyGuide({
   const viewingFloor =
     !!map?.levelId && map.venueId === viewedFloor?.venueId && map.levelId === viewedFloor?.levelId;
   if (compact) {
+    const next = steps[index + 1]?.instruction;
+    // Place names in indoor origin labels can repeat both the station and
+    // floor. Keep the specific platform visible and retain the full source.
+    const parts = step.instruction.text.split(' · ');
+    const origin =
+      index === 0 && map?.levelId && parts.length >= 3 && /^Start at /i.test(parts[0])
+        ? parts.at(-1)
+        : undefined;
     const mapLabel = map
       ? `View ${map.venueName}${map.levelName ? ` · ${map.levelName}` : ''}`
       : 'View city map';
@@ -43,11 +51,19 @@ export function JourneyGuide({
               kind={instructionSymbol(step.instruction.text, step.instruction.maneuver)}
             />
             <strong aria-live="polite" aria-atomic="true">
-              {step.instruction.text}
+              {origin ? (
+                <>
+                  <span className="cue-short">Start at {origin}</span>
+                  <span className="cue-full">{step.instruction.text}</span>
+                </>
+              ) : (
+                step.instruction.text
+              )}
             </strong>
             <ChevronDown size={16} className="journey-expand" />
           </summary>
           <div className="journey-current-details">
+            {next && <p>Then · {next.text}</p>}
             <span>{complete ? 'Journey complete' : `Step ${index + 1} of ${steps.length}`}</span>
             <button
               aria-label="Previous journey step"
@@ -59,16 +75,23 @@ export function JourneyGuide({
             {journey.needsCheck && <p>Check signs and levels. GPS cannot identify your floor.</p>}
           </div>
         </details>
+        {next && !journey.needsCheck && !complete && journey.automatic && (
+          <div className="walk-next" key={index}>
+            <span>Then</span>
+            <NavigationIcon kind={instructionSymbol(next.text, next.maneuver)} />
+            <p>{next.text}</p>
+          </div>
+        )}
         {(map || level || transition || showManual) && (
           <div className="journey-compact-actions">
-            {map && !viewingFloor && (
+            {map && !viewingFloor && !(viewedFloor && map.levelId && !confirmed) && (
               <button
                 className="journey-context-map"
                 onClick={onView}
                 aria-label={mapLabel}
                 title={mapLabel}
               >
-                <Map size={18} />
+                <Map size={18} /> Plan
               </button>
             )}
             {(!map?.levelId || confirmed) && (
@@ -79,7 +102,11 @@ export function JourneyGuide({
                 {!confirmed && level && <small>Check signs</small>}
               </span>
             )}
-            {map?.levelId && !confirmed ? (
+            {map?.levelId && !confirmed && viewedFloor && !viewingFloor ? (
+              <button className="journey-confirm" onClick={onView}>
+                View {map.levelName}
+              </button>
+            ) : map?.levelId && !confirmed ? (
               <button
                 className="journey-confirm"
                 onClick={() => journey.confirm(map.venueId, map.levelId!)}

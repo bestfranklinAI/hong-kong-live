@@ -28,6 +28,7 @@ export type SceneCommand = {
 };
 
 export interface MapSceneProps {
+  readHeading?: { current: (() => number) | null };
   contextPlaces?: Place[];
   routePicking?: boolean;
   onRoutePoint?: (point: { lat: number; lng: number } | null) => void;

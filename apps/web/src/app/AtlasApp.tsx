@@ -1,3 +1,6 @@
+import { requestWalkingLocation } from '../features/navigation/walking-location';
+import { IndoorBearing } from '../features/navigation/IndoorBearing';
+import { useUpcomingPlan } from '../features/navigation/indoor-data';
 import { RouteMapSwitcher } from '../features/navigation/RouteMapSwitcher';
 import { useRouteNetwork } from '../features/navigation/use-route-network';
 import { JourneyGuide } from '../features/navigation/JourneyGuide';
@@ -76,6 +79,15 @@ const modes = [
 ] as const;
 
 export function AtlasApp() {
+  const readHeading = useRef<(() => number) | null>(null);
+  const indoorBearing = useCallback(() => -(readHeading.current?.() ?? 0), []);
+  return (
+    <IndoorBearing.Provider value={indoorBearing}>
+      <AtlasWorkspace readHeading={readHeading} />
+    </IndoorBearing.Provider>
+  );
+}
+function AtlasWorkspace({ readHeading }: { readHeading: { current: (() => number) | null } }) {
   const search = useSearch({ from: '/' });
   const navigate = useNavigate({ from: '/' });
   const indoorVenues = useQuery({
@@ -184,6 +196,8 @@ export function AtlasApp() {
       : undefined,
   );
 
+  useUpcomingPlan(journey.steps, journey.index, routeStations.contexts, guiding);
+
   const [routeMapRevision, setRouteMapRevision] = useState(0);
   const stationFloorSelections = useRef(new Map<string, string>());
   useEffect(() => {
@@ -224,7 +238,7 @@ export function AtlasApp() {
         journey={journey}
         compact={guiding}
         viewedFloor={viewedFloor}
-        onView={() => viewJourneyStep(journey.step!)}
+        onView={() => viewJourneyStep(journey.step!, guiding && following)}
         onMove={(delta) => {
           const step = journey.move(delta);
           if (step) viewJourneyStep(step, guiding);
@@ -237,17 +251,28 @@ export function AtlasApp() {
     walkingRoute,
     setWalkingRoute,
     guidance.fix,
-    (guidance.progress?.offRoute ?? false) && !journey.needsCheck,
+    (guidance.progress?.offRoute ?? false) &&
+      !journey.needsCheck &&
+      !activeRouteStation &&
+      !buildingPreview,
   );
   const navigationState = useMemo(
     () => ({
       planning: plannerOpen,
       active: guiding,
-      following,
+      following: following && !activeRouteStation && !buildingPreview,
       fix: guidance.fix,
       z: guidance.progress && !guidance.progress.offRoute ? guidance.progress.z : null,
     }),
-    [plannerOpen, guiding, following, guidance.fix, guidance.progress],
+    [
+      plannerOpen,
+      guiding,
+      following,
+      guidance.fix,
+      guidance.progress,
+      activeRouteStation,
+      buildingPreview,
+    ],
   );
   const sceneSearchPin = useMemo(
     () =>
@@ -283,7 +308,13 @@ export function AtlasApp() {
   }, []);
   const [command, setCommand] = useState<SceneCommand>();
   const [savedOnly, setSavedOnly] = useState(false);
-  function locate() {
+  const [locationMessage, setLocationMessage] = useState('');
+  const locating = useRef<AbortController | null>(null);
+  useEffect(() => {
+    setLocationMessage('');
+    return () => locating.current?.abort();
+  }, [search.mode, search.place, plannerOpen, guiding, windyActive]);
+  async function locate() {
     haptic();
     if (!navigator.geolocation) {
       setLocationMessage('Location is not available in this browser.');
@@ -295,26 +326,29 @@ export function AtlasApp() {
     };
     if (orientation?.requestPermission) void orientation.requestPermission().catch(() => undefined);
     setLocationMessage('Finding your location…');
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => {
-        setCommand((previous) => ({
-          type: 'locate',
-          sequence: (previous?.sequence ?? 0) + 1,
-          location: {
-            lng: coords.longitude,
-            lat: coords.latitude,
-            accuracy: coords.accuracy,
-          },
-        }));
-        setSheetSnap('peek');
-        setLocationMessage('');
-      },
-      () =>
-        setLocationMessage(
-          'Could not access location. Check location permission and use an HTTPS connection.',
-        ),
-      { timeout: 10000, maximumAge: 0, enableHighAccuracy: true },
-    );
+    locating.current?.abort();
+    const request = new AbortController();
+    locating.current = request;
+    try {
+      const location = await requestWalkingLocation(navigator.geolocation, request.signal);
+      if (request.signal.aborted) return;
+      if (!withinHongKong(location)) {
+        setLocationMessage('Your location is outside the Hong Kong map.');
+        return;
+      }
+      setCommand((previous) => ({
+        type: 'locate',
+        sequence: (previous?.sequence ?? 0) + 1,
+        location,
+      }));
+      setSheetSnap('peek');
+      setLocationMessage('');
+    } catch (error) {
+      if (!request.signal.aborted)
+        setLocationMessage(error instanceof Error ? error.message : 'Location unavailable.');
+    } finally {
+      if (locating.current === request) locating.current = null;
+    }
   }
   const savedIds = usePreferences((state) => state.savedIds);
   const mapPlaces = useMemo(() => {
@@ -335,7 +369,6 @@ export function AtlasApp() {
   }
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [rotated, setRotated] = useState(false);
-  const [locationMessage, setLocationMessage] = useState('');
   const [windyControls, setWindyControls] = useState<HTMLDivElement | null>(null);
   const cityView = usePreferences((state) => state.cityView);
   const cityPresentation = usePreferences((state) => state.cityPresentation);
@@ -656,6 +689,7 @@ export function AtlasApp() {
                 }
               >
                 <MapScene
+                  readHeading={readHeading}
                   contextPlaces={mapPlaces}
                   navigation={navigationState}
                   onFollowChange={setFollowing}
@@ -777,7 +811,9 @@ export function AtlasApp() {
           <>
             {guiding && walkingRoute && search.mode === 'explore' ? (
               <WalkingGuidance
-                journeyGuidance={journeyGuide()}
+                journeyGuidance={
+                  guidance.progress?.offRoute && !journey.needsCheck ? null : journeyGuide()
+                }
                 checkingLevel={journey.needsCheck}
                 onMapSettings={() => setSettingsOpen(true)}
                 routeViews={(close) => (
@@ -1244,7 +1280,10 @@ export function AtlasApp() {
               <button
                 className="mobile-map-message"
                 role="status"
-                onClick={() => setLocationMessage('')}
+                onClick={() => {
+                  locating.current?.abort();
+                  setLocationMessage('');
+                }}
               >
                 {locationMessage}
               </button>

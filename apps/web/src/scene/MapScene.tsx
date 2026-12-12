@@ -113,6 +113,14 @@ export default function MapScene(props: MapSceneProps) {
   }, []);
 
   useEffect(() => {
+    const reader = props.readHeading;
+    if (!reader) return;
+    reader.current = () => controller.current?.headingDegrees() ?? 0;
+    return () => {
+      reader.current = null;
+    };
+  }, [props.readHeading]);
+  useEffect(() => {
     controller.current?.setBasemap(
       import.meta.env.VITE_MAP_BASEMAP === 'none' ? 'none' : props.basemap,
       props.mapLanguage,
@@ -218,6 +226,9 @@ export default function MapScene(props: MapSceneProps) {
       return () => observer.disconnect();
     }
 
+    const footer = obstruction.classList.contains('navigation-dock')
+      ? document.querySelector('.guidance-footer')
+      : null;
     let frame = 0;
     const measure = () => {
       const mapBounds = canvasHost.getBoundingClientRect();
@@ -230,7 +241,9 @@ export default function MapScene(props: MapSceneProps) {
             ? Math.max(0, panelBounds.bottom - mapBounds.top + 16)
             : Math.min(96, mapBounds.height * 0.2),
         bottom: topBubble
-          ? 24
+          ? footer
+            ? Math.max(24, mapBounds.bottom - footer.getBoundingClientRect().top + 12)
+            : 24
           : overlaps
             ? Math.max(0, mapBounds.bottom - panelBounds.top + 24)
             : 0,
@@ -244,6 +257,7 @@ export default function MapScene(props: MapSceneProps) {
     window.addEventListener('hk-sheet-settled', scheduleMeasurement);
     observer.observe(canvasHost);
     observer.observe(obstruction);
+    if (footer) observer.observe(footer);
     measure();
     return () => {
       window.removeEventListener('hk-sheet-settled', scheduleMeasurement);

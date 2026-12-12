@@ -143,3 +143,34 @@ it('ends an imprecise origin acquisition with an actionable error instead of rou
   expect(clearWatch).toHaveBeenCalledExactlyOnceWith(3);
   expect(vi.getTimerCount()).toBe(0);
 });
+it('holds an isolated jump but accepts two consistent fixes at a new location', () => {
+  vi.useFakeTimers();
+  let send: PositionCallback = () => {};
+  const geo = {
+    watchPosition: (fn: PositionCallback) => {
+      send = fn;
+      return 1;
+    },
+    clearWatch: vi.fn(),
+  };
+  const fix = vi.fn(),
+    error = vi.fn();
+  const stop = watchWalkingLocation(geo as unknown as Geolocation, fix, error);
+  const read = (latitude: number) => {
+    vi.advanceTimersByTime(1000);
+    send({
+      timestamp: Date.now(),
+      coords: { latitude, longitude: 114.16, accuracy: 8 },
+    } as GeolocationPosition);
+  };
+  read(22.28);
+  read(22.29);
+  expect(fix).toHaveBeenCalledTimes(1);
+  expect(error).toHaveBeenLastCalledWith(expect.stringContaining('jump'));
+  read(22.28001);
+  read(22.29);
+  read(22.29001);
+  expect(fix).toHaveBeenCalledTimes(3);
+  expect(fix).toHaveBeenLastCalledWith(expect.objectContaining({ lat: 22.29001 }));
+  stop();
+});

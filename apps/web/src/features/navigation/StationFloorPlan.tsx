@@ -1,3 +1,5 @@
+import { IndoorBearing } from './IndoorBearing';
+import { planQueries } from './indoor-data';
 import { classifyVenueRoute } from './venue-route-match';
 import { routeExit } from './route-exit';
 import { StationFloorInstructions } from './StationFloorInstructions';
@@ -5,15 +7,13 @@ import { StationRouteJourney } from './StationRouteJourney';
 import { floorRoutePaths, floorRouteChanges } from './station-route-geometry';
 import { RouteDirections } from './RouteDirections';
 import { floorRouteCamera } from './floor-drawing';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
 import { Maximize2, MoreHorizontal, X } from 'lucide-react';
 import { IndoorMapCanvas } from './IndoorMapCanvas';
 import { FloorDiagram } from './FloorDiagram';
 import { useQuery } from '@tanstack/react-query';
 import {
   indoorFloorsSchema,
-  indoorPointsSchema,
-  indoorLayoutSchema,
   type RouteEndpoint,
   type WalkingRoute,
   type StationRouteContext,
@@ -51,10 +51,16 @@ export function StationFloorPlan({
   station?: { id: string; name: string };
   onRoutePoint?: (point: RouteEndpoint, role: 'start' | 'end') => void;
 }) {
+  const revealFloor = useCallback((node: HTMLButtonElement | null) => {
+    if (!node?.parentElement) return;
+    const strip = node.parentElement;
+    strip.scrollLeft = node.offsetLeft - (strip.clientWidth - node.offsetWidth) / 2;
+  }, []);
   const venue = station?.id ?? endpoint!.indoor!.venueId;
   const [expanded, setExpanded] = useState(true);
   const [optionsOpen, setOptionsOpen] = useState(false);
-  const [rotation, setRotation] = useState(0);
+  const getBearing = useContext(IndoorBearing);
+  const [rotation, setRotation] = useState(getBearing);
   const base = `/api/v1/routes/indoor/${kind === 'station' ? 'stations' : 'buildings'}/${venue}`;
   const [level, setLevel] = useState(initialLevel ?? '');
   const chooseLevel = (id: string) => {
@@ -89,20 +95,9 @@ export function StationFloorPlan({
       } as StationRouteContext,
     };
   }, [providedStationRoute, routeForVenue, floors.data, station, kind]);
-  const points = useQuery({
-    queryKey: ['indoor-points', venue, kind],
-    queryFn: async ({ signal }) =>
-      indoorPointsSchema.parse(await getJson(`${base}/points`, signal)),
-    staleTime: 21600000,
-    retry: 1,
-  });
-  const layout = useQuery({
-    queryKey: ['indoor-layout', venue, kind],
-    queryFn: async ({ signal }) =>
-      indoorLayoutSchema.parse(await getJson(`${base}/layout`, signal)),
-    staleTime: 21600000,
-    retry: 1,
-  });
+  const queries = planQueries(venue, kind);
+  const points = useQuery(queries.points);
+  const layout = useQuery(queries.layout);
   const endpointPoint = points.data?.points.find((p) => p.id === endpoint?.indoor?.pointId);
   const defaultFloor =
     floors.data?.floors.find((f) =>
@@ -207,23 +202,24 @@ export function StationFloorPlan({
         </p>
       )}
       {journeyViews}
-      <label className="indoor-floor-select">
-        <span className="sr-only">Floor</span>
-        <select
-          value={floor?.id ?? ''}
-          onChange={(e) => {
-            chooseLevel(e.target.value);
-          }}
-        >
-          <option value="">Choose a level</option>
-          {sorted.map((f) => (
-            <option key={f.id} value={f.id}>
+      <div className="floor-ribbon" role="group" aria-label="Floor">
+        {sorted.map((f) => (
+          <button
+            key={f.id}
+            aria-pressed={floor?.id === f.id}
+            ref={floor?.id === f.id ? revealFloor : undefined}
+            onClick={() => chooseLevel(f.id)}
+          >
+            {stationRoute?.context.segments.some((segment) => segment.levelId === f.id) && (
+              <span aria-label="On route" role="img" />
+            )}
+            <strong>
               {f.name}
-              {f.nameZh ? ` · ${f.nameZh}` : ''}
-            </option>
-          ))}
-        </select>
-      </label>
+              {f.nameZh && f.nameZh !== f.name && <small>{f.nameZh}</small>}
+            </strong>
+          </button>
+        ))}
+      </div>
       {stationRoute?.context.segments.some(
         (segment) => segment.levelId === floor?.id && segment.match === 'direction-level',
       ) && <small className="indoor-level-match-note">2D floor match · source directions</small>}

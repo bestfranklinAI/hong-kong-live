@@ -357,6 +357,9 @@ export class SceneController {
     if (import.meta.env.DEV) window.__HK_SCENE__ = this.inspector;
   }
 
+  headingDegrees() {
+    return CesiumMath.toDegrees(this.widget.camera.heading);
+  }
   setBasemap(basemap: SceneBasemap, language: MapLanguage): void {
     if (this.disposed || (this.basemap === basemap && this.mapLanguage === language)) return;
     this.basemap = basemap;

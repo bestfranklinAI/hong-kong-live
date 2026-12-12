@@ -1108,3 +1108,157 @@ summary::-webkit-details-marker {
   bottom: 70px;
   max-width: calc(100% - 40px);
 }
+
+/* Walking: separate the current instruction from frequently used controls. */
+.atlas-app:not(.mobile-map-app) .navigation-dock {
+  top: 18px;
+  left: 18px;
+  width: min(380px, 46vw);
+  max-height: calc(100% - 152px);
+}
+.atlas-app .guidance-footer {
+  position: absolute;
+  z-index: 16;
+  left: 18px;
+  bottom: 22px;
+  width: min(380px, 46vw);
+  background: white;
+  box-shadow: var(--shadow);
+  border-radius: 22px;
+  padding: 14px 12px 10px;
+  overflow: hidden;
+  gap: 6px;
+}
+.guidance-footer .walk-track {
+  position: absolute;
+  inset: 0 16px auto;
+  height: 4px;
+  background: #ddebe6;
+  overflow: hidden;
+}
+.walk-track span {
+  display: block;
+  height: 100%;
+  background: #0b9478;
+  transform-origin: left;
+}
+.guidance-footer > .guidance-remaining {
+  flex-direction: column;
+  gap: 2px;
+  padding-left: 4px;
+}
+.guidance-footer .guidance-recentre:has(span) {
+  width: auto;
+  gap: 6px;
+  padding: 0 12px;
+  background: var(--forest);
+  color: white;
+  font-size: 13px;
+  border-radius: 22px;
+}
+.guidance-footer [aria-label='End walking navigation'] {
+  color: #ab3437;
+  background: #fff0ec;
+  border-radius: 50%;
+}
+.navigation-dock .journey-current {
+  background: linear-gradient(115deg, #044b47, #086653);
+  border-radius: 17px;
+}
+.navigation-dock .journey-current > summary {
+  align-items: center;
+  min-height: 68px;
+}
+.navigation-dock .journey-current > summary > svg:first-child {
+  color: #c1ffe0;
+  width: 32px;
+  height: 32px;
+}
+.walk-next {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 10px 4px;
+  font-size: 13px;
+}
+.walk-next > span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.walk-next svg {
+  width: 18px;
+  height: 18px;
+  color: var(--forest);
+}
+.walk-next p {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.journey-guide:has(.journey-current[open]) .walk-next {
+  display: none;
+}
+.journey-compact-actions .journey-context-map {
+  width: auto;
+  gap: 5px;
+  padding-inline: 12px;
+}
+.journey-compact-actions {
+  flex-wrap: wrap;
+}
+.atlas-app.mobile-map-app.is-guiding {
+  --map-bottom: calc(88px + env(safe-area-inset-bottom));
+}
+.atlas-app.mobile-map-app .guidance-footer {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  width: auto;
+}
+.atlas-app.is-guiding .scene-status.tile-error {
+  bottom: calc(130px + env(safe-area-inset-bottom));
+  top: auto;
+}
+.atlas-app.is-guiding:not(.mobile-map-app) .scene-status.tile-error {
+  right: 16px;
+  bottom: 64px;
+}
+@media (max-width: 375px) {
+  .guidance-footer .guidance-recentre:has(span) {
+    width: 44px;
+    padding: 0;
+  }
+  .guidance-recentre span {
+    display: none;
+  }
+  .guidance-footer strong {
+    font-size: 14px;
+  }
+}
+@media (max-height: 520px) {
+  .atlas-app.mobile-map-app .navigation-dock {
+    max-height: 46dvh;
+  }
+  .walk-next {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .walk-track span {
+    transition: transform 0.45s ease-out;
+  }
+  .navigation-dock .journey-current,
+  .walk-next {
+    animation: cue-enter 0.28s cubic-bezier(0.2, 0.8, 0.3, 1);
+  }
+  .guidance-footer {
+    animation: place-in 0.25s ease-out;
+  }
+  @keyframes cue-enter {
+    from {
+      opacity: 0.4;
+      transform: translateY(-5px);
+    }
+  }
+}

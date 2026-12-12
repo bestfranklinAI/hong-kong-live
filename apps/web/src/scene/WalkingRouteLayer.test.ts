@@ -67,6 +67,10 @@ it('keeps geometry in 3D, toggles occlusion without reframing, and clears on clo
   const geometry = (collections[0] as unknown as { entries: unknown[] }).entries[0];
   layer.set(route, true, true);
   expect((collections[0] as unknown as { entries: unknown[] }).entries[0]).toBe(geometry);
+  layer.set(route, true, true, false, undefined, 1.5);
+  expect((collections[0] as unknown as { entries: unknown[] }).entries[0]).toBe(geometry);
+  layer.set(route, true, true, false, undefined, 2.1);
+  expect((collections[0] as unknown as { entries: unknown[] }).entries[0]).not.toBe(geometry);
   // A replacement from off-route recalculation changes geometry, not the walking camera.
   const replacement = walkingRouteSchema.parse(fixture.routes['eal-ground']);
   layer.set(replacement, true, true, false);
