@@ -42,3 +42,30 @@ it('keeps unknown source elevation unknown', () => {
   ];
   expect(routeProgress(value, { lng: 114.1605, lat: 22.3, accuracy: 5 })?.z).toBeNull();
 });
+it('does not announce arrival across a gap near the end of a route', () => {
+  const value = route();
+  value.paths = [
+    [
+      [114.16, 22.3, 0],
+      [114.161, 22.3, 0],
+    ],
+    [
+      [114.17, 22.3, 0],
+      [114.17001, 22.3, 0],
+    ],
+  ];
+  expect(routeProgress(value, { lng: 114.161, lat: 22.3, accuracy: 4 })?.arrived).toBe(false);
+});
+it('keeps progress on the return leg at coincident segments', () => {
+  const value = route();
+  value.paths = [
+    [
+      [114.16, 22.3, 0],
+      [114.161, 22.3, 0],
+      [114.16, 22.3, 9],
+    ],
+  ];
+  const fix = { lng: 114.1605, lat: 22.3, accuracy: 5 };
+  expect(routeProgress(value, fix, 155)?.z).toBeCloseTo(4.5);
+  expect(routeProgress(value, fix, 51)?.z).toBe(0);
+});

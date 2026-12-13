@@ -40,10 +40,15 @@ export function IndoorMapCanvas({
   const [bearing, setBearing] = useState(initialRotation);
   useEffect(() => onRotationChange?.(bearing), [bearing, onRotationChange]);
   const [directionMessage, setDirectionMessage] = useState('');
+  useEffect(() => {
+    if (!directionMessage || directionMessage.startsWith('Waiting')) return;
+    const id = setTimeout(() => setDirectionMessage(''), 5000);
+    return () => clearTimeout(id);
+  }, [directionMessage]);
   const headingCleanup = useRef<(() => void) | null>(null);
   useEffect(() => () => headingCleanup.current?.(), []);
   const [scale, setScale] = useState(1);
-  const apply = useCallback(() => {
+  const apply = useCallback((animate = false) => {
     const c = camera.current;
     // Keep some of the plan reachable even after a long drag.
     const bounds = host.current?.getBoundingClientRect();
@@ -52,29 +57,32 @@ export function IndoorMapCanvas({
       c.x = Math.max(-limit, Math.min(limit, c.x));
       c.y = Math.max(-limit, Math.min(limit, c.y));
     }
-    if (world.current)
+    if (world.current) {
+      world.current.classList.toggle('is-moving', animate);
       world.current.style.transform = `translate(-50%, -50%) translate(${c.x}px, ${c.y}px) rotate(${c.rotation ?? 0}deg) scale(${c.scale})`;
+    }
   }, []);
-  const reset = useCallback(() => {
-    const view = initialCamera.current;
-    const size = world.current?.offsetWidth ?? 320;
-    camera.current = view
-      ? {
-          scale: view.scale,
-          x: -(view.x - 0.5) * size * view.scale,
-          y: -(view.y - 0.5) * size * view.scale,
-        }
-      : { x: 0, y: 0, scale: 1 };
-    apply();
-    setScale(camera.current.scale);
-    setBearing(0);
-  }, [apply]);
+  const reset = useCallback(
+    (rotation = 0, animate = false) => {
+      const view = initialCamera.current;
+      const size = world.current?.offsetWidth ?? 320;
+      camera.current = view
+        ? {
+            scale: view.scale,
+            x: -(view.x - 0.5) * size * view.scale,
+            y: -(view.y - 0.5) * size * view.scale,
+          }
+        : { x: 0, y: 0, scale: 1 };
+      camera.current = rotateIndoorCamera(camera.current, rotation);
+      apply(animate);
+      setScale(camera.current.scale);
+      setBearing(rotation);
+    },
+    [apply],
+  );
   const firstRotation = useRef(initialRotation);
   useLayoutEffect(() => {
-    reset();
-    camera.current = rotateIndoorCamera(camera.current, firstRotation.current);
-    apply();
-    setBearing(firstRotation.current);
+    reset(firstRotation.current);
   }, [reset, apply]);
   const zoom = (factor: number) => {
     camera.current = zoomIndoorCamera(camera.current, factor);
@@ -133,7 +141,7 @@ export function IndoorMapCanvas({
           camera.current,
           angleDelta(camera.current.rotation ?? 0, target),
         );
-        apply();
+        apply(true);
         setBearing(camera.current.rotation ?? 0);
         setDirectionMessage('');
         headingCleanup.current?.();
@@ -247,13 +255,15 @@ export function IndoorMapCanvas({
             (x, y) => {
               const size = world.current?.offsetWidth ?? 320;
               const nextScale = Math.min(8, camera.current.scale * 2);
-              camera.current = {
-                rotation: 0,
-                scale: nextScale,
-                x: -(x - 0.5) * size * nextScale,
-                y: -(y - 0.5) * size * nextScale,
-              };
-              apply();
+              camera.current = rotateIndoorCamera(
+                {
+                  scale: nextScale,
+                  x: -(x - 0.5) * size * nextScale,
+                  y: -(y - 0.5) * size * nextScale,
+                },
+                camera.current.rotation ?? 0,
+              );
+              apply(true);
               setScale(nextScale);
             },
             bearing,
@@ -279,9 +289,10 @@ export function IndoorMapCanvas({
           aria-label="Reset indoor map north"
           onClick={() => {
             headingCleanup.current?.();
-            camera.current = rotateIndoorCamera(camera.current, -(camera.current.rotation ?? 0));
-            apply();
-            setBearing(0);
+            const rotation = camera.current.rotation ?? 0;
+            camera.current = rotateIndoorCamera(camera.current, angleDelta(rotation, 0));
+            apply(true);
+            setBearing(camera.current.rotation ?? 0);
           }}
         >
           <Compass size={20} style={{ transform: `rotate(${bearing}deg)` }} />
@@ -291,7 +302,10 @@ export function IndoorMapCanvas({
         </button>
         <button
           aria-label={initialView ? 'Fit route on this floor' : 'Fit indoor map'}
-          onClick={reset}
+          onClick={() => {
+            headingCleanup.current?.();
+            reset(camera.current.rotation ?? 0, true);
+          }}
         >
           <Scan size={18} />
         </button>

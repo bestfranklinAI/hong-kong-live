@@ -2153,3 +2153,131 @@
 .network-section:focus-visible .network-dot {
   fill: var(--ink);
 }
+
+.floor-ribbon {
+  display: flex;
+  gap: 6px;
+  position: relative;
+  flex: none;
+  overflow-x: auto;
+  padding: 4px;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  background: var(--soft);
+  border-radius: 18px;
+}
+.floor-ribbon button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 14px;
+  font-size: 14px;
+  font-weight: 600;
+  min-height: 44px;
+  padding: 6px 14px;
+  color: var(--muted);
+  flex: 1 0 auto;
+  white-space: nowrap;
+}
+.floor-ribbon button[aria-pressed='true'] {
+  background: var(--forest);
+  color: white;
+  box-shadow: 0 2px 5px #17332e21;
+}
+.floor-ribbon button:focus-visible {
+  outline-offset: -3px;
+}
+.floor-ribbon button span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #16a083;
+}
+.floor-ribbon button[aria-pressed='true'] span {
+  background: #befcd2;
+}
+.floor-ribbon small {
+  font-weight: 400;
+  font-size: 12px;
+}
+@media (forced-colors: none) {
+  :is(.route-options, .network-toggle, .indoor-detail-toggle, .train-motion-card)
+    input[type='checkbox'] {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+    cursor: pointer;
+    margin: 0;
+    min-width: 44px;
+    width: 44px;
+    height: 26px;
+    padding: 3px;
+    border: 1px solid #78918b;
+    background: #e4efeb;
+    border-radius: 30px;
+  }
+  :is(.route-options, .network-toggle, .indoor-detail-toggle, .train-motion-card)
+    input[type='checkbox']::before {
+    content: '';
+    width: 18px;
+    height: 18px;
+    background: #48635d;
+    border-radius: 50%;
+    box-shadow: 0 1px 3px #142f3140;
+  }
+  :is(.route-options, .network-toggle, .indoor-detail-toggle, .train-motion-card)
+    input[type='checkbox']:checked {
+    background: var(--forest);
+    border-color: var(--forest);
+  }
+  :is(.route-options, .network-toggle, .indoor-detail-toggle, .train-motion-card)
+    input[type='checkbox']:checked::before {
+    transform: translateX(18px);
+    background: white;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(.route-options, .network-toggle, .indoor-detail-toggle, .train-motion-card)
+    input[type='checkbox']::before {
+    transition: transform 0.22s cubic-bezier(0.2, 0.75, 0.25, 1.2);
+  }
+  .floor-ribbon {
+    scroll-behavior: smooth;
+  }
+  .indoor-canvas-world {
+    animation: plan-arrive 0.25s ease-out;
+  }
+  @keyframes plan-arrive {
+    from {
+      opacity: 0.3;
+    }
+  }
+}
+.floor-ribbon button {
+  max-width: calc(100% - 36px);
+  white-space: normal;
+  line-height: 1.2;
+  padding: 5px 10px;
+}
+.floor-ribbon strong {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.floor-ribbon small {
+  display: block;
+  margin-top: 2px;
+}
+.floor-ribbon button span {
+  flex: none;
+}
+.journey-current:not([open]) .cue-full,
+.journey-current[open] .cue-short {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .indoor-canvas-world.is-moving {
+    transition: transform 280ms cubic-bezier(0.2, 0.78, 0.25, 1);
+  }
+}

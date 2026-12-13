@@ -6,8 +6,8 @@ Hong Kong Live is an exploration tool for Android phones and laptops. The interf
 
 - White surfaces, soft neutral backgrounds, forest-green actions and quiet borders.
 - Readable system fonts with a clear hierarchy. English and Traditional Chinese place names stay together.
-- One persistent discovery panel on desktop; an expandable panel on mobile.
-- Three top-level modes: Navigate, Weather and Transport. Indoor maps and cameras stay contextual.
+- One collapsible discovery panel on desktop; an expandable panel on mobile.
+- Three top-level modes: Explore, Weather and Transport. Indoor maps and cameras stay contextual.
 - One selected-place card, one map-control group and visible source attribution.
 - Decorative contour artwork in the Peak discovery card is interface decoration, never presented as geographic data.
 

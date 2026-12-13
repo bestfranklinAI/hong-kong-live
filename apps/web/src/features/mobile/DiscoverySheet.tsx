@@ -9,6 +9,7 @@ import {
 } from './sheet-motion';
 
 interface Props {
+  hidden?: boolean;
   mobile: boolean;
   snap: SheetSnap;
   onSnap: (snap: SheetSnap) => void;
@@ -18,9 +19,10 @@ interface Props {
 }
 
 /** A nonmodal sheet: the uncovered map stays interactive and keyboard navigation stays available. */
-export function DiscoverySheet({ mobile, snap, onSnap, header, children, mode }: Props) {
+export function DiscoverySheet({ hidden, mobile, snap, onSnap, header, children, mode }: Props) {
   const host = useRef<HTMLElement>(null);
   const current = useRef(96);
+  const limits = useRef(sheetHeights(800));
   const frame = useRef(0);
   const drag = useRef<{
     y: number;
@@ -37,23 +39,23 @@ export function DiscoverySheet({ mobile, snap, onSnap, header, children, mode }:
     if (!mobile || !element) return;
     const root = element.closest<HTMLElement>('.atlas-app')!;
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-    const heights = () =>
-      sheetHeights(
-        window.visualViewport?.height ?? innerHeight,
+    let keyboard = 0;
+    const measureViewport = () => {
+      const viewport = window.visualViewport;
+      const height = viewport?.height ?? innerHeight;
+      limits.current = sheetHeights(
+        height,
         parseFloat(getComputedStyle(element).paddingBottom) || 0,
       );
+      keyboard = Math.max(0, innerHeight - height - (viewport?.offsetTop ?? 0));
+      element.style.height = `${limits.current.full}px`;
+      element.style.bottom = `${keyboard}px`;
+    };
+    measureViewport();
     const paint = (height: number) => {
       current.current = height;
-      element.style.height = `${heights().full}px`;
-      const keyboard = Math.max(
-        0,
-        innerHeight -
-          (window.visualViewport?.height ?? innerHeight) -
-          (window.visualViewport?.offsetTop ?? 0),
-      );
-      element.style.bottom = `${keyboard}px`;
       element.style.setProperty('--sheet-height', `${height}px`);
-      element.style.transform = `translate3d(0, ${heights().full - height}px, 0)`;
+      element.style.transform = `translate3d(0, ${limits.current.full - height}px, 0)`;
       root.style.setProperty('--sheet-visible', `${height + keyboard}px`);
     };
     const settle = () => {
@@ -62,8 +64,8 @@ export function DiscoverySheet({ mobile, snap, onSnap, header, children, mode }:
     };
     animate.current = (next) => {
       cancelAnimationFrame(frame.current);
-      const target = heights()[next];
-      if (reduced.matches) {
+      const target = limits.current[next];
+      if (reduced.matches || Math.abs(target - current.current) < 0.5) {
         paint(target);
         settle();
         return;
@@ -88,7 +90,8 @@ export function DiscoverySheet({ mobile, snap, onSnap, header, children, mode }:
     animate.current(snap);
     const resize = () => {
       cancelAnimationFrame(frame.current);
-      paint(heights()[snap]);
+      measureViewport();
+      paint(limits.current[snap]);
       settle();
     };
     window.visualViewport?.addEventListener('resize', resize);
@@ -145,10 +148,7 @@ export function DiscoverySheet({ mobile, snap, onSnap, header, children, mode }:
     start.velocity = (start.lastY - event.clientY) / Math.max(1, now - start.time);
     start.lastY = event.clientY;
     start.time = now;
-    const bounds = sheetHeights(
-      window.visualViewport?.height ?? innerHeight,
-      parseFloat(getComputedStyle(host.current).paddingBottom) || 0,
-    );
+    const bounds = limits.current;
     const height = Math.max(
       bounds.peek,
       Math.min(bounds.full, start.height + start.y - event.clientY),
@@ -272,6 +272,7 @@ export function DiscoverySheet({ mobile, snap, onSnap, header, children, mode }:
 
   return (
     <aside
+      hidden={hidden}
       ref={host}
       className={`discovery-panel ${mobile ? 'mobile-sheet' : ''}`}
       data-snap={snap}

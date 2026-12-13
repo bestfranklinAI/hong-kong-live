@@ -71,7 +71,9 @@ it('opens a building on the route-matched floor rather than the first default fl
       ),
     );
     await vi.waitFor(() =>
-      expect(container.querySelector<HTMLSelectElement>('select')?.value).toBe(floor.id),
+      expect(container.querySelector('.floor-ribbon [aria-pressed="true"]')?.textContent).toContain(
+        floor.name,
+      ),
     );
     expect(container.querySelector('[aria-label*="highlighted route"]')).not.toBeNull();
   } finally {

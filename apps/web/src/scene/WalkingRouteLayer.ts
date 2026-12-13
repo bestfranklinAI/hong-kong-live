@@ -69,7 +69,10 @@ export class WalkingRouteLayer {
       sourceHeights === this.previous3d &&
       showHidden === this.previousHidden &&
       stationView === this.previousView &&
-      completedM === this.previousCompletedM
+      // GPS jitter should not rebuild every Cesium primitive. This tolerance
+      // applies only to paint, never to step selection or route matching.
+      (completedM === this.previousCompletedM ||
+        (completedM > this.previousCompletedM && completedM - this.previousCompletedM < 2))
     )
       return;
     const reframe = route !== this.previousRoute || sourceHeights !== this.previous3d;
@@ -96,7 +99,7 @@ export class WalkingRouteLayer {
             geometryInstances: new GeometryInstance({
               geometry: new PolylineGeometry({
                 positions,
-                width: station ? 3 : sourceHeights ? 9 : 7,
+                width: station ? 6 : sourceHeights ? 9 : 7,
                 arcType: ArcType.NONE,
                 vertexFormat: PolylineMaterialAppearance.VERTEX_FORMAT,
               }),
@@ -110,11 +113,11 @@ export class WalkingRouteLayer {
                     dashPattern: 255,
                   })
                 : Material.fromType('PolylineOutline', {
-                    color: Color.fromCssColorString(station ? '#6b928b' : '#147d73').withAlpha(
-                      station ? 0.5 : 1,
+                    color: Color.fromCssColorString(station ? '#5351ad' : '#147d73').withAlpha(
+                      station ? 0.94 : 1,
                     ),
-                    outlineColor: Color.WHITE.withAlpha(station ? 0.4 : 1),
-                    outlineWidth: station ? 1 : 2,
+                    outlineColor: Color.WHITE.withAlpha(station ? 0.86 : 1),
+                    outlineWidth: 2,
                   }),
             }),
             depthFailAppearance:
@@ -130,10 +133,10 @@ export class WalkingRouteLayer {
                         })
                       : Material.fromType('PolylineOutline', {
                           color: Color.fromCssColorString(
-                            station ? '#6b928b' : '#008c7b',
-                          ).withAlpha(station ? 0.4 : 1),
-                          outlineColor: Color.WHITE.withAlpha(station ? 0.3 : 1),
-                          outlineWidth: station ? 1 : 2,
+                            station ? '#5351ad' : '#008c7b',
+                          ).withAlpha(station ? 0.86 : 1),
+                          outlineColor: Color.WHITE.withAlpha(station ? 0.75 : 1),
+                          outlineWidth: 2,
                         }),
                   })
                 : undefined,
@@ -175,7 +178,9 @@ export class WalkingRouteLayer {
       (end[0] - start[0]) * Math.cos((start[1] * Math.PI) / 180),
       end[1] - start[1],
     );
-    const duration = animate ? 0.7 : 0;
+    const reduceMotion =
+      typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const duration = animate && !reduceMotion ? 0.7 : 0;
     if (this.frameTarget?.(sphere.center, pitch, range, duration, heading)) return;
     this.widget.camera.flyToBoundingSphere(sphere, {
       duration,

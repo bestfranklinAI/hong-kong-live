@@ -1,9 +1,11 @@
+import { WalkButton } from '../explore/WalkButton';
 import { Search, X } from 'lucide-react';
 import { mtrLines, mtrStations, type Category, type StationSelection } from '@hk/contracts';
 import { haptic } from './sheet-motion';
 import { facilityLabels, type FacilityCategory } from '@hk/contracts';
 
 export function MobileSearch({
+  onWalk,
   facility,
   onFacility,
   query,
@@ -12,6 +14,7 @@ export function MobileSearch({
   onCategory,
   onFocus,
 }: {
+  onWalk: () => void;
   facility?: FacilityCategory;
   onFacility: (value?: FacilityCategory) => void;
   query: string;
@@ -22,38 +25,43 @@ export function MobileSearch({
 }) {
   return (
     <>
-      <div className="mobile-search" data-no-drag>
-        <Search size={18} aria-hidden="true" />
-        <input
-          aria-label="Search places"
-          placeholder="Search places or paste a map link"
-          value={query}
-          onFocus={onFocus}
-          onChange={(e) => onQuery(e.target.value)}
-        />
-        {query && (
-          <button aria-label="Clear search" onClick={() => onQuery('')}>
-            <X size={18} />
-          </button>
-        )}
+      <div className="explore-search" data-no-drag>
+        <div className="mobile-search">
+          <Search size={18} aria-hidden="true" />
+          <input
+            aria-label="Search places"
+            placeholder="Search Hong Kong"
+            value={query}
+            onFocus={onFocus}
+            onChange={(e) => onQuery(e.target.value)}
+          />
+          {query && (
+            <button aria-label="Clear search" onClick={() => onQuery('')}>
+              <X size={18} />
+            </button>
+          )}
+        </div>
+        <WalkButton onClick={onWalk} />
       </div>
-      <div className="mobile-categories" aria-label="Quick categories" data-no-drag>
-        <button aria-pressed={!facility && category === 'all'} onClick={() => onCategory('all')}>
-          Places
-        </button>
-        {(['park', 'culture', 'sports', 'library', 'refill'] as const).map((value) => (
-          <button
-            key={value}
-            aria-pressed={facility === value}
-            onClick={() => {
-              haptic();
-              onFacility(facility === value ? undefined : value);
-            }}
-          >
-            {facilityLabels[value]}
+      {!query.trim() && (
+        <div className="mobile-categories" aria-label="Quick categories" data-no-drag>
+          <button aria-pressed={!facility && category === 'all'} onClick={() => onCategory('all')}>
+            Places
           </button>
-        ))}
-      </div>
+          {(['park', 'culture', 'sports', 'library', 'refill'] as const).map((value) => (
+            <button
+              key={value}
+              aria-pressed={facility === value}
+              onClick={() => {
+                haptic();
+                onFacility(facility === value ? undefined : value);
+              }}
+            >
+              {facilityLabels[value]}
+            </button>
+          ))}
+        </div>
+      )}
     </>
   );
 }

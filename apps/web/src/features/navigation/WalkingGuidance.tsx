@@ -58,55 +58,79 @@ export function WalkingGuidance({
   }, []);
   const step = progress && !progress.offRoute ? route.steps[progress.stepIndex] : null;
   return (
-    <aside
-      ref={host}
-      className="navigation-dock"
-      id="discovery"
-      aria-label="Active walking navigation"
-    >
-      {error && (
-        <p role="status" className="guidance-alert">
-          {error}
-        </p>
-      )}
-      {progress?.offRoute && !checkingLevel && (
-        <div className="guidance-off-route" role="status">
-          <span>{recalculating ? 'Updating route…' : 'Checking position…'}</span>
-          <button className="guidance-route-retry" disabled={recalculating} onClick={onRecalculate}>
-            <RefreshCw size={16} /> {recalculating ? 'Updating' : 'Update route'}
-          </button>
-        </div>
-      )}
-      {journeyGuidance || (
-        <div className="guidance-instruction">
-          <Navigation size={28} />
-          <strong>
-            {progress?.arrived
-              ? 'Near your destination'
-              : step?.text || 'Follow the highlighted route'}
-          </strong>
-        </div>
-      )}
-      <div className="guidance-footer">
+    <>
+      <aside
+        ref={host}
+        className="navigation-dock"
+        id="discovery"
+        aria-label="Active walking navigation"
+      >
+        {error && (
+          <p role="status" className="guidance-alert">
+            {error}
+          </p>
+        )}
+        {progress?.offRoute && !checkingLevel && (
+          <div className="guidance-off-route" role="status">
+            <span>{recalculating ? 'Updating route…' : 'Checking position…'}</span>
+            <button
+              className="guidance-route-retry"
+              disabled={recalculating}
+              onClick={onRecalculate}
+            >
+              <RefreshCw size={16} /> {recalculating ? 'Updating' : 'Update route'}
+            </button>
+          </div>
+        )}
+        {journeyGuidance || (
+          <div className="guidance-instruction">
+            <Navigation size={28} />
+            <strong>
+              {progress?.arrived
+                ? 'Near your destination'
+                : step?.text || 'Follow the highlighted route'}
+            </strong>
+          </div>
+        )}
+      </aside>
+      <div className="guidance-footer" role="group" aria-label="Walk controls">
+        {progress && !progress.offRoute && !checkingLevel && route.distanceM > 0 && (
+          <div className="walk-track" aria-hidden="true">
+            <span
+              style={{
+                transform: `scaleX(${Math.min(1, Math.max(0, 1 - progress.remainingM / route.distanceM))})`,
+              }}
+            />
+          </div>
+        )}
         <span className="guidance-remaining">
           <strong>
-            {progress && !progress.offRoute ? `${Math.round(progress.remainingM)} m` : '—'}
+            {checkingLevel
+              ? 'Check signs'
+              : progress?.offRoute
+                ? 'Off route'
+                : progress?.arrived
+                  ? 'Near finish'
+                  : progress
+                    ? progress.remainingM >= 1000
+                      ? `${(progress.remainingM / 1000).toFixed(1)} km left`
+                      : `${Math.round(progress.remainingM)} m left`
+                    : 'Locating…'}
           </strong>
-          <small>
-            {progress ? (progress.offRoute ? 'Check position' : 'left · est.') : 'Waiting for GPS'}
-          </small>
+          <small>{fix ? `GPS ±${Math.ceil(fix.accuracy)} m` : 'Waiting for GPS'}</small>
         </span>
         <button
           className="guidance-recentre"
           onClick={() => {
-            if (!progress) onRefreshLocation();
+            if (!progress || following) onRefreshLocation();
             onFollow();
           }}
           aria-pressed={following && !!progress}
-          aria-label={!progress ? 'Locate me' : following ? 'Following your location' : 'Recentre'}
-          title={!progress ? 'Locate me' : following ? 'Following your location' : 'Recentre'}
+          aria-label={!progress ? 'Locate me' : following ? 'Refresh location' : 'Recentre'}
+          title={!progress ? 'Locate me' : following ? 'Refresh location' : 'Recentre'}
         >
           <LocateFixed size={20} />
+          {!following && progress && <span>Recentre</span>}
         </button>
         <Dialog.Root open={detailsOpen} onOpenChange={setDetailsOpen}>
           <Dialog.Trigger className="icon-button secondary-button" aria-label="Journey details">
@@ -141,7 +165,7 @@ export function WalkingGuidance({
               )}
               <button
                 className="secondary-button"
-                disabled={recalculating || !fix}
+                disabled={recalculating || !progress}
                 onClick={onRecalculate}
               >
                 <RefreshCw size={16} />{' '}
@@ -200,6 +224,6 @@ export function WalkingGuidance({
           <X size={20} />
         </button>
       </div>
-    </aside>
+    </>
   );
 }

@@ -1,6 +1,13 @@
 import { canGuideFrom } from '../../shared/location-quality';
 import type { LocationFix } from '../../scene/UserLocation';
 
+function plausible(a: LocationFix, b: LocationFix) {
+  const elapsed = Math.max(0, ((b.timestamp ?? 0) - (a.timestamp ?? 0)) / 1000);
+  const metres =
+    111195 * Math.hypot(b.lat - a.lat, (b.lng - a.lng) * Math.cos((a.lat * Math.PI) / 180));
+  return metres <= Math.max(25, a.accuracy + b.accuracy) + elapsed * 4;
+}
+
 /** One cancellable GPS subscription. Expired fixes never keep the camera moving. */
 export function watchWalkingLocation(
   geolocation: Geolocation,
@@ -8,6 +15,8 @@ export function watchWalkingLocation(
   onError: (message: string) => void,
   now = Date.now,
 ) {
+  let anchor: LocationFix | undefined;
+  let suspect: LocationFix | undefined;
   let live = true,
     lastAt: number | undefined,
     newestAt: number | undefined,
@@ -29,10 +38,8 @@ export function watchWalkingLocation(
           (newestAt !== undefined && timestamp < newestAt)
         )
           return;
-        lastAt = timestamp;
         newestAt = timestamp;
-        onError('');
-        onFix({
+        const next: LocationFix = {
           lat: coords.latitude,
           lng: coords.longitude,
           accuracy: coords.accuracy,
@@ -41,12 +48,32 @@ export function watchWalkingLocation(
             coords.heading !== null && Number.isFinite(coords.heading) && (coords.speed ?? 0) > 0.5
               ? coords.heading
               : undefined,
-        });
+        };
+        // A single reflected GPS fix between towers must not advance the route.
+        // Accept a genuine relocation after a second independent, nearby reading.
+        if (
+          anchor &&
+          canGuideFrom(next) &&
+          timestamp - (anchor.timestamp ?? 0) < 15000 &&
+          !plausible(anchor, next)
+        ) {
+          if (!suspect || timestamp == suspect.timestamp || !plausible(suspect, next)) {
+            suspect = next;
+            onError('Checking a location jump…');
+            return;
+          }
+        }
+        suspect = undefined;
+        if (canGuideFrom(next)) anchor = next;
+        lastAt = timestamp;
+        onError('');
+        onFix(next);
       },
       (error) => {
         if (live) {
           // A denied permission invalidates the old position immediately, not at expiry.
           if (error.code === 1) {
+            anchor = suspect = undefined;
             lastAt = undefined;
             onFix(null);
           }

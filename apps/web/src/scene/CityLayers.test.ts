@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { Cesium3DTileset, Event, type CesiumWidget } from 'cesium';
+import { Cartographic, Cesium3DTileset, Event, type CesiumWidget } from 'cesium';
 import { CityLayers, describeCityFailure } from './CityLayers';
 
 const managers: CityLayers[] = [];
@@ -231,4 +231,32 @@ it('retries only the failed source without replacing the renderer or the other s
   expect(create).toHaveBeenCalledTimes(3);
   manager.setPresentation('photo');
   expect(create).toHaveBeenCalledTimes(3);
+});
+
+it('uses the loaded city surface for camera clearance in both styles', async () => {
+  const { manager, create } = setup();
+  manager.setActive(true);
+  await flush();
+  manager.setPresentation('buildings');
+  await flush();
+  expect(create).toHaveBeenCalledTimes(2);
+  for (const [, options] of create.mock.calls) expect(options?.enableCollision).toBe(true);
+});
+it('reuses nearby surface samples until tiles change and ignores hidden layers', async () => {
+  const { manager, photo } = setup();
+  const getHeight = vi.fn(() => 500);
+  Object.assign(photo, { getHeight });
+  const position = Cartographic.fromDegrees(114.1498, 22.271, 720);
+  manager.setActive(true);
+  await flush();
+  expect(manager.surfaceHeight(position)).toBe(0);
+  photo.tileLoad.raiseEvent({ content: { geometryByteLength: 128 } });
+  expect(manager.surfaceHeight(position)).toBe(500);
+  expect(manager.surfaceHeight(position)).toBe(500);
+  expect(getHeight).toHaveBeenCalledTimes(1);
+  getHeight.mockReturnValue(530);
+  photo.tileLoad.raiseEvent({ content: { geometryByteLength: 128 } });
+  expect(manager.surfaceHeight(position)).toBe(530);
+  manager.setActive(false);
+  expect(manager.surfaceHeight(position)).toBe(0);
 });

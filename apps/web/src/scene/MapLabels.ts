@@ -47,6 +47,7 @@ const icons: Record<string, string> = {
 export class MapLabels {
   private root = document.createElement('div');
   private entries: Entry[] = [];
+  private byId = new Map<string, Entry>();
   private visible: Array<{ entry: Entry; box: LabelBox }> = [];
   private places: Place[] = [];
   private indoorVenues: IndoorVenue[] = [];
@@ -227,6 +228,7 @@ export class MapLabels {
         target: true,
       });
     this.root.replaceChildren();
+    this.byId.clear();
     this.entries = rows.map((row) => {
       const element = row.minimal
         ? document.createElement('span')
@@ -257,10 +259,12 @@ export class MapLabels {
       const width = Math.min(
         216,
         (row.minimal ? 12 : 60) +
-          [...displayName].reduce((sum, char) => sum + (char.charCodeAt(0) > 255 ? 14 : 7), 0),
+          [...displayName].reduce((sum, char) => sum + (char.charCodeAt(0) > 255 ? 15 : 8), 0),
       );
       element.style.width = `${width}px`;
-      return { row, element, width, position: Cartesian3.fromDegrees(row.lng, row.lat, 8) };
+      const entry = { row, element, width, position: Cartesian3.fromDegrees(row.lng, row.lat, 8) };
+      this.byId.set(row.id, entry);
+      return entry;
     });
     this.visible = [];
     this.lastLayout = -Infinity;
@@ -277,15 +281,23 @@ export class MapLabels {
     if (!this.enabled) return;
     const { scene, canvas, camera } = this.widget;
     const now = performance.now();
+    // A shallow perspective can project far-away neighbourhoods into the
+    // same few pixels as local stations. Cull before assigning label priority.
+    const limitSquared = Math.max(1200, 4 * camera.positionCartographic.height) ** 2;
+    const nearby = (entry: Entry) =>
+      entry.row.target ||
+      !camera.positionWC ||
+      Cartesian3.distanceSquared(camera.positionWC, entry.position) <= limitSquared;
     const bounds = { width: canvas.clientWidth, height: canvas.clientHeight, ...this.insets() };
     if (now - this.lastLayout > 180) {
       this.lastLayout = now;
-      this.entries.forEach((entry) => {
+      this.visible.forEach(({ entry }) => {
         entry.element.hidden = true;
       });
       const boxes: LabelBox[] = [];
       if (camera.positionCartographic.height < 24000)
         for (const entry of this.entries) {
+          if (!nearby(entry)) continue;
           if (this.compact && !entry.row.minimal && !entry.row.routeStation) continue;
           if (entry.row.indoor && camera.positionCartographic.height > 6500) continue;
           if (entry.row.category === 'building' && camera.positionCartographic.height > 5000)
@@ -315,7 +327,7 @@ export class MapLabels {
         }
       const chosen = layoutLabels(
         boxes,
-        bounds,
+        { ...bounds, desktopControls: bounds.top === 0 && bounds.bottom === 0 },
         this.compact ? 7 : canvas.clientWidth < 700 ? 12 : 20,
         {
           indoor: canvas.clientWidth < 700 ? 3 : 5,
@@ -324,13 +336,15 @@ export class MapLabels {
           building: canvas.clientWidth < 700 ? 3 : 5,
         },
       );
-      const byId = new Map(this.entries.map((entry) => [entry.row.id, entry]));
-      this.visible = chosen.map((box) => ({ box, entry: byId.get(box.id)! }));
+      this.visible = chosen.map((box) => ({ box, entry: this.byId.get(box.id)! }));
     }
     for (const item of this.visible) {
       const screen = SceneTransforms.worldToWindowCoordinates(scene, item.entry.position);
       const shown =
-        screen && screen.y > bounds.top + 56 && screen.y < bounds.height - bounds.bottom;
+        screen &&
+        nearby(item.entry) &&
+        screen.y > bounds.top + 56 &&
+        screen.y < bounds.height - bounds.bottom;
       item.entry.element.hidden = !shown;
       if (!screen || !shown) continue;
       item.box.x = screen.x;
@@ -360,6 +374,7 @@ export class MapLabels {
     this.removeMove();
     this.root.remove();
     this.entries = [];
+    this.byId.clear();
     this.visible = [];
   }
 }

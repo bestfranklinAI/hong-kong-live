@@ -22,7 +22,16 @@ it('follows GPS, pauses on map interaction, recentres and releases its listeners
   expect(camera.lookAt.mock.calls[0][1].range).toBe(260);
   expect(user.set).toHaveBeenLastCalledWith({ ...fix, z: 8 });
   const calls = camera.lookAt.mock.calls.length;
-  canvas.dispatchEvent(new Event('pointerdown'));
+  canvas.dispatchEvent(
+    Object.assign(new Event('pointerdown'), { pointerId: 1, clientX: 20, clientY: 25 }),
+  );
+  canvas.dispatchEvent(
+    Object.assign(new Event('pointermove'), { pointerId: 1, clientX: 22, clientY: 25 }),
+  );
+  expect(onFollow).not.toHaveBeenCalled();
+  canvas.dispatchEvent(
+    Object.assign(new Event('pointermove'), { pointerId: 1, clientX: 32, clientY: 25 }),
+  );
   preRender.raiseEvent();
   expect(onFollow).toHaveBeenLastCalledWith(false);
   expect(camera.lookAt).toHaveBeenCalledTimes(calls);

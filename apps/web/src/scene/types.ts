@@ -3,6 +3,7 @@ import type { Basemap, MapLanguage, SceneBasemap } from './basemaps';
 import type { Place, Quality, ViewMode, TrafficCamera, StationSelection } from '@hk/contracts';
 
 export interface SceneStatus {
+  tileError?: boolean;
   cityUnavailable?: boolean;
   citySlow?: boolean;
   cityLoading?: boolean;
@@ -27,6 +28,7 @@ export type SceneCommand = {
 };
 
 export interface MapSceneProps {
+  readHeading?: { current: (() => number) | null };
   contextPlaces?: Place[];
   routePicking?: boolean;
   onRoutePoint?: (point: { lat: number; lng: number } | null) => void;
