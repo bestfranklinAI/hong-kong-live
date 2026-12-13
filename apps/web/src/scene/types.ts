@@ -108,7 +108,7 @@ export interface SceneDiagnostics {
   firstCityVisibleMs: number | null;
   cityTiles: 'not-configured' | 'loading' | 'ready' | 'error';
   basemap: SceneBasemap;
-  terrain: 'ellipsoid';
+  terrain: 'ellipsoid' | 'landsd-dtm';
   canvas: { width: number; height: number };
   viewportInsets: { top: number; bottom: number };
   selectedScreenPoint: { x: number; y: number } | null;

@@ -1,3 +1,4 @@
+import { HongKongTerrain } from './HongKongTerrain';
 import { NavigationCamera } from './NavigationCamera';
 import { MapLabels } from './MapLabels';
 import { CityLayers, type CityPresentation, type CitySources } from './CityLayers';
@@ -136,6 +137,35 @@ export class SceneController {
   private trafficTarget: TrafficCamera | null = null;
   private readonly rainfall: RainfallLayer;
   private readonly widget: CesiumWidget;
+  private readonly terrain = new HongKongTerrain((provider) => {
+    const { scene } = this.widget;
+    scene.terrainProvider = provider;
+    scene.globe.depthTestAgainstTerrain = this.terrain.active;
+    for (const { place, point } of this.markers.values())
+      point.position = Cartesian3.fromDegrees(
+        place.lng,
+        place.lat,
+        8 + this.terrain.height(place.lng, place.lat),
+      );
+    this.contextLabels.setGroundHeight((lng, lat) => this.terrain.height(lng, lat));
+    this.searchPin.setGroundHeight(
+      this.searchTarget ? this.terrain.height(this.searchTarget.lng, this.searchTarget.lat) : 0,
+    );
+    this.city.setActive(this.cityView && this.mode !== 'weather' && !this.terrain.failed);
+    // A deep link can focus a hillside before the local terrain finishes decoding.
+    if (
+      this.terrain.active &&
+      !this.navigating &&
+      !this.hasWalkingRoute &&
+      this.mode === 'explore'
+    ) {
+      const target = this.searchTarget ?? this.selected;
+      if (target && this.terrain.height(target.lng, target.lat) > 0)
+        this.focus(target.lng, target.lat, this.searchTarget ? 1400 : 1700, false);
+    }
+    this.reportStatus();
+    scene.requestRender();
+  });
   private readonly points: PointPrimitiveCollection;
   private readonly contextLabels: MapLabels;
   private readonly events: ScreenSpaceEventHandler;
@@ -215,7 +245,7 @@ export class SceneController {
         if (!this.cityView || this.mode === 'weather') return;
         const { camera, scene } = this.widget;
         const position = camera.positionCartographic;
-        const surface = this.city.surfaceHeight(position);
+        const surface = this.surfaceHeight(position);
         const minimum = surface + scene.screenSpaceCameraController.minimumZoomDistance;
         if (surface > 0 && position.height < minimum - 0.01) {
           camera.setView({
@@ -397,7 +427,11 @@ export class SceneController {
     this.points.removeAll();
     this.markers.clear();
     for (const place of places) {
-      const position = Cartesian3.fromDegrees(place.lng, place.lat, 8);
+      const position = Cartesian3.fromDegrees(
+        place.lng,
+        place.lat,
+        8 + this.terrain.height(place.lng, place.lat),
+      );
       const point = this.points.add({
         id: place.id,
         position,
@@ -467,7 +501,6 @@ export class SceneController {
     this.contextLabels.setVisible(mode !== 'weather');
     this.contextLabels.setCompact(mode !== 'explore' || this.navigating);
     // Globe imagery is hidden by opaque city meshes; weather gets a clear top-down surface.
-    this.city.setActive(this.cityView && mode !== 'weather');
     this.updateCityBasemap();
     this.widget.scene.screenSpaceCameraController.enableTilt = this.cityView && mode !== 'weather';
     this.reportStatus();
@@ -543,6 +576,10 @@ export class SceneController {
   setSearchPin(result: SearchResult | null) {
     this.searchTarget = result?.location ?? null;
     this.searchPin.set(result);
+    if (this.searchTarget)
+      this.searchPin.setGroundHeight(
+        this.terrain.height(this.searchTarget.lng, this.searchTarget.lat),
+      );
     this.contextLabels.setTarget(result);
     if (result?.location) this.focus(result.location.lng, result.location.lat, 1400);
   }
@@ -620,13 +657,13 @@ export class SceneController {
         this.walkingRoute.frame(true);
         break;
       case 'retry-city':
-        this.city.retry();
+        if (this.terrain.failed) this.updateCityBasemap();
+        else this.city.retry();
         break;
       case 'pick-route-point': {
         const canvas = this.widget.canvas;
-        const point = camera.pickEllipsoid(
+        const point = this.pickGround(
           new Cartesian2(canvas.clientWidth / 2, canvas.clientHeight / 2),
-          scene.globe.ellipsoid,
         );
         const location = point ? Cartographic.fromCartesian(point) : null;
         this.options.onRoutePoint?.(
@@ -643,10 +680,7 @@ export class SceneController {
         const canvas = this.widget.canvas;
         // On phones, use the visible map strip above the expanded panel.
         const y = (this.viewportInsets.top + canvas.clientHeight - this.viewportInsets.bottom) / 2;
-        const point = camera.pickEllipsoid(
-          new Cartesian2(canvas.clientWidth / 2, y),
-          scene.globe.ellipsoid,
-        );
+        const point = this.pickGround(new Cartesian2(canvas.clientWidth / 2, y));
         const location = point ? Cartographic.fromCartesian(point) : null;
         this.options.onBusAreaSelect?.(
           location
@@ -664,7 +698,7 @@ export class SceneController {
             0,
             Math.min(
               camera.positionCartographic.height -
-                this.city.surfaceHeight(camera.positionCartographic) -
+                this.surfaceHeight(camera.positionCartographic) -
                 scene.screenSpaceCameraController.minimumZoomDistance,
               camera.positionCartographic.height * 0.35,
             ),
@@ -706,6 +740,7 @@ export class SceneController {
     if (this.disposed) return;
     this.disposed = true;
     for (const remove of this.cleanups) remove();
+    this.terrain.dispose();
     this.searchPin.dispose();
     this.contextLabels.dispose();
     this.walkingRoute.dispose();
@@ -731,7 +766,7 @@ export class SceneController {
     const pitch =
       this.mode === 'weather' || !this.pitched ? -90 : this.mode === 'transport' ? -70 : -55;
     this.widget.camera.cancelFlight();
-    const centre = Cartesian3.fromDegrees(lng, lat);
+    const centre = Cartesian3.fromDegrees(lng, lat, this.terrain.height(lng, lat));
     const duration = !animate || this.reducedMotion.matches ? 0 : 0.85;
     if (this.flyToFramedTarget(centre, CesiumMath.toRadians(pitch), range, duration)) return;
     this.widget.camera.flyToBoundingSphere(new BoundingSphere(centre, 1), {
@@ -740,11 +775,33 @@ export class SceneController {
     });
   }
 
+  private surfaceHeight(position: Cartographic) {
+    return Math.max(
+      this.city.surfaceHeight(position),
+      this.terrain.height(
+        CesiumMath.toDegrees(position.longitude),
+        CesiumMath.toDegrees(position.latitude),
+      ),
+    );
+  }
+
+  private pickGround(pixel: Cartesian2) {
+    const { camera, scene } = this.widget;
+    const ray = this.terrain.active && camera.getPickRay(pixel);
+    return (
+      (ray && scene.globe.pick(ray, scene)) || camera.pickEllipsoid(pixel, scene.globe.ellipsoid)
+    );
+  }
+
   private reorient(pitch: number): void {
-    const { camera, canvas, scene } = this.widget;
+    const { camera, canvas } = this.widget;
     const target = this.trafficTarget ?? this.busTarget ?? this.stationTarget ?? this.selected;
     if (target && this.viewportInsets.bottom > 0) {
-      const centre = Cartesian3.fromDegrees(target.lng, target.lat);
+      const centre = Cartesian3.fromDegrees(
+        target.lng,
+        target.lat,
+        this.terrain.height(target.lng, target.lat),
+      );
       const depth = Cartesian3.dot(
         Cartesian3.subtract(centre, camera.positionWC, new Cartesian3()),
         camera.directionWC,
@@ -759,10 +816,7 @@ export class SceneController {
       )
         return;
     }
-    const centre = camera.pickEllipsoid(
-      new Cartesian2(canvas.clientWidth / 2, canvas.clientHeight / 2),
-      scene.globe.ellipsoid,
-    );
+    const centre = this.pickGround(new Cartesian2(canvas.clientWidth / 2, canvas.clientHeight / 2));
     if (!centre) return;
     camera.flyToBoundingSphere(new BoundingSphere(centre, 1), {
       duration: this.reducedMotion.matches ? 0 : 0.35,
@@ -833,7 +887,6 @@ export class SceneController {
     this.pitched = this.cityView;
     this.widget.scene.screenSpaceCameraController.enableTilt =
       this.cityView && this.mode !== 'weather';
-    this.city.setActive(this.cityView && this.mode !== 'weather');
     this.updateCityBasemap();
     this.reorient(CesiumMath.toRadians(this.cityView && this.mode !== 'weather' ? -55 : -90));
     this.reportStatus();
@@ -848,6 +901,10 @@ export class SceneController {
   }
 
   private updateCityBasemap() {
+    const visible = this.cityView && this.mode !== 'weather';
+    const needsTerrain = visible && this.city.presentationStyle === 'buildings';
+    this.terrain.setEnabled(needsTerrain);
+    this.city.setActive(visible && (!needsTerrain || this.terrain.active));
     // Raster text warps with the ground in 3D; upright semantic labels stay readable.
     this.basemapLayers.setLabelVisibility(!this.cityView || this.mode === 'weather');
     this.basemapLayers.setMuted(
@@ -863,29 +920,36 @@ export class SceneController {
     if (this.disposed) return;
     const city = this.city.snapshot();
     const visible = this.cityView && this.mode !== 'weather';
-    const message = this.basemapLayers.hasErrors
-      ? 'Some tiles unavailable · Check map settings'
-      : !visible
-        ? `${basemapNames[this.basemap]} · 2D map`
-        : city.state === 'loading'
-          ? city.firstVisibleMs !== null
-            ? 'Refining 3D detail…'
-            : 'Preparing 3D · map remains usable'
-          : city.state === 'ready'
-            ? `3D city connected · ${basemapNames[this.basemap]}`
-            : city.state === 'error'
+    const message = this.terrain.loading
+      ? 'Loading terrain…'
+      : this.terrain.failed
+        ? 'Terrain unavailable · showing flat map'
+        : this.basemapLayers.hasErrors
+          ? 'Some tiles unavailable · Check map settings'
+          : !visible
+            ? `${basemapNames[this.basemap]} · 2D map`
+            : city.state === 'loading'
               ? city.firstVisibleMs !== null
-                ? 'Some 3D tiles unavailable · showing available coverage'
-                : '3D detail unavailable · map remains usable'
-              : this.basemap === 'none'
-                ? 'Test scene · external map imagery disabled'
-                : `${basemapNames[this.basemap]} · flat basemap · 3D city not connected`;
+                ? 'Refining 3D detail…'
+                : 'Preparing 3D · map remains usable'
+              : city.state === 'ready'
+                ? `3D city connected · ${basemapNames[this.basemap]}`
+                : city.state === 'error'
+                  ? city.firstVisibleMs !== null
+                    ? 'Some 3D tiles unavailable · showing available coverage'
+                    : '3D detail unavailable · map remains usable'
+                  : this.basemap === 'none'
+                    ? 'Test scene · external map imagery disabled'
+                    : `${basemapNames[this.basemap]} · flat basemap · 3D city not connected`;
     this.options.onStatus({
       ready: true,
       tileError: this.basemapLayers.hasErrors,
       message,
-      cityLoading: visible && city.state === 'loading' && city.firstVisibleMs === null,
-      cityUnavailable: visible && city.state === 'error',
+      cityLoading:
+        visible &&
+        !this.terrain.failed &&
+        (this.terrain.loading || (city.state === 'loading' && city.firstVisibleMs === null)),
+      cityUnavailable: visible && (this.terrain.failed || city.state === 'error'),
       citySlow: visible && city.slow,
     });
   }
@@ -896,7 +960,11 @@ export class SceneController {
     const screenPoint = this.selected
       ? SceneTransforms.worldToWindowCoordinates(
           this.widget.scene,
-          Cartesian3.fromDegrees(this.selected.lng, this.selected.lat, 8),
+          Cartesian3.fromDegrees(
+            this.selected.lng,
+            this.selected.lat,
+            8 + this.terrain.height(this.selected.lng, this.selected.lat),
+          ),
         )
       : undefined;
     return {
@@ -919,7 +987,7 @@ export class SceneController {
       firstCityVisibleMs: city.firstVisibleMs,
       cityTiles: city.state,
       basemap: this.basemap,
-      terrain: 'ellipsoid',
+      terrain: this.terrain.active ? 'landsd-dtm' : 'ellipsoid',
       canvas: { width: canvas.width, height: canvas.height },
       viewportInsets: { ...this.viewportInsets },
       selectedScreenPoint: screenPoint ? { x: screenPoint.x, y: screenPoint.y } : null,

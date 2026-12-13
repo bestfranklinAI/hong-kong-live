@@ -165,7 +165,7 @@ class CityLayer {
       if (!['http:', 'https:'].includes(url.protocol))
         throw new Error('Unsupported tileset protocol');
       const tiles = await Cesium3DTileset.fromUrl(url.toString(), {
-        // The globe is an ellipsoid. Hills and roofs exist only in the city mesh.
+        // Keep the camera clear of roofs as well as the globe surface.
         enableCollision: true,
         maximumScreenSpaceError:
           this.presentation === 'photo'

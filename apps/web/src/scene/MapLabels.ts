@@ -97,6 +97,11 @@ export class MapLabels {
     this.indoorVenues = venues;
     this.rebuild();
   }
+  private groundHeight: (lng: number, lat: number) => number = () => 0;
+  setGroundHeight(sample: (lng: number, lat: number) => number) {
+    this.groundHeight = sample;
+    this.rebuild();
+  }
   setPlaces(places: Place[]) {
     if (this.places === places) return;
     this.places = places;
@@ -262,7 +267,12 @@ export class MapLabels {
           [...displayName].reduce((sum, char) => sum + (char.charCodeAt(0) > 255 ? 15 : 8), 0),
       );
       element.style.width = `${width}px`;
-      const entry = { row, element, width, position: Cartesian3.fromDegrees(row.lng, row.lat, 8) };
+      const entry = {
+        row,
+        element,
+        width,
+        position: Cartesian3.fromDegrees(row.lng, row.lat, 8 + this.groundHeight(row.lng, row.lat)),
+      };
       this.byId.set(row.id, entry);
       return entry;
     });
